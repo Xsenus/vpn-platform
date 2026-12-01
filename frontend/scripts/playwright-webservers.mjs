@@ -32,7 +32,7 @@ if (!server) {
 const viteCli = resolveViteCli(server.appDir)
 const child = spawn(
   process.execPath,
-  [viteCli, server.appDir, '--host', '127.0.0.1', '--port', server.port, '--strictPort'],
+  [viteCli, server.appDir, '--host', '127.0.0.1', '--port', server.port, '--strictPort', '--bypass-lock'],
   {
     cwd: root,
     env: {
