@@ -184,7 +184,7 @@ const paymentProviderSetup: Record<PaymentProvider, PaymentProviderSetup> = {
     title: 'Telegram Stars',
     userName: 'Telegram Stars',
     channel: 'telegram',
-    summary: 'Работает только в Telegram-боте через invoice. На публичном сайте и в кабинете скрывается.',
+    summary: 'Приём Stars по счёту в Telegram-боте и Mini App.',
     shopIdLabel: 'Username Telegram-бота',
     shopIdPlaceholder: '@your_vpn_bot',
     secretLabel: 'Токен Telegram-бота',
@@ -196,9 +196,18 @@ const paymentProviderSetup: Record<PaymentProvider, PaymentProviderSetup> = {
     returnUrlLabel: 'Не используется для Stars',
     webhookUrlLabel: 'Webhook бота',
     extraSettingsPlaceholder: '{"status":"bot-only"}',
-    extraSettingsHint: 'Включайте только после настройки Telegram-бота и BotToken.',
+    extraSettingsHint: 'Для выставления счёта нужен настроенный Telegram-бот.',
     extraSettingsFields: [
-      { key: 'status', label: 'Статус сценария Stars', placeholder: 'bot-only', hint: 'Используется как служебная пометка, что оплата доступна только внутри Telegram-бота.', options: [{ value: 'bot-only', label: 'Только Telegram-бот' }, { value: 'invoice-flow', label: 'Telegram invoice flow (полная оплата)' }] }
+      {
+        key: 'status',
+        label: 'Выставление счетов Stars',
+        placeholder: 'bot-only',
+        hint: 'Для приёма Stars включите счета и отметьте «Включен».',
+        options: [
+          { value: 'bot-only', label: 'Счета выключены' },
+          { value: 'invoice-flow', label: 'Счета включены' }
+        ]
+      }
     ],
     allowedIps: '',
     useWebhookIpAllowList: false
