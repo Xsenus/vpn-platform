@@ -16,10 +16,10 @@ public class ReleaseDecisionTests
 
         Assert.Contains("P11-ACC-007", decision, StringComparison.Ordinal);
         Assert.Contains("staging-ready baseline", decision, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("не production-ready", decision, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Решение production-ready требует отчётов по внешним проверкам", decision, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("P11-ACC-002 VPS production smoke", decision, StringComparison.Ordinal);
         Assert.Contains("ротировать любые секреты", decision, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("реальная 3x-ui", decision, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("подключение к 3x-ui", decision, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("[x] `P11-ACC-007`", roadmap, StringComparison.Ordinal);
 
         Assert.Contains("staging-ready baseline", readme, StringComparison.OrdinalIgnoreCase);
@@ -105,14 +105,15 @@ public class ReleaseDecisionTests
                      "PostgreSQL backup/restore",
                      "sandbox",
                      "3x-ui",
-                     "Telegram bot webhook/invoice flow"
+                     "Webhook или Long Polling",
+                     "счёт Stars"
                  })
         {
             Assert.Contains(blocker, decision, StringComparison.OrdinalIgnoreCase);
         }
 
         Assert.Contains("staging-ready baseline", decision, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("не production-ready", decision, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Решение production-ready требует отчётов по внешним проверкам", decision, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("production-ready accepted", decision, StringComparison.OrdinalIgnoreCase);
     }
 

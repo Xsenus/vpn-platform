@@ -1,6 +1,6 @@
 # Product/UI roadmap: сайт, кабинет и админка VPN Platform
 
-Дата актуализации: 2026-08-31.
+Дата актуализации: 2026-12-03.
 
 Этот документ был исходным продуктовым планом по единому сайту, кабинету и админке. Актуальный источник правды по production-ready статусу находится в [PRODUCT_COMPLETION_ROADMAP.md](PRODUCT_COMPLETION_ROADMAP.md). Здесь оставлен компактный продуктовый срез, чтобы старые незакрытые чекбоксы не противоречили фактическим проверкам.
 
@@ -176,7 +176,8 @@
 - [x] Payment-provider accounts требуют persisted revision, отклоняют no-op/stale update и state action, а delayed conflict сохраняет более новый local draft.
 - [x] Payment-provider, tariff, referral-program, app-release, VPN panel и inbound drafts после delayed conflict получают winning revision и повторно сохраняются.
 - [x] VPN-server editor отклоняет no-op без revision/audit churn и сохраняет новый draft при delayed conflict для повторной отправки.
-- [x] Latest "Что нового": `2026-08-31-production-vpn-panel-smoke`, версия `0.756.0`; backend `1623/1623`, frontend `197/197`, full Playwright `282/282`, production admin `17/17`, real 3x-ui panel health, inbound sync и production node readiness `3/3`. SMTP delivery, provider payments, client issuance и полный staging report остаются открыты.
+- [x] Проверки релиза `2026-08-31-production-vpn-panel-smoke` (`0.756.0`) включали backend `1623/1623`, frontend `197/197`, full Playwright `282/282`, production admin `17/17`, real 3x-ui panel health, inbound sync и production node readiness `3/3`.
+- Текущий релиз `2026-12-03-telegram-mini-app` (`0.757.0`) добавляет кабинет и вход в админку из Telegram, оплату Stars и Crypto Pay в веб-кассе. Для приёмки нужны SMTP, платежи, выдача VPN-доступа и staging report. [Порядок приёмки](release-decision.md)
 
 ## Как вести дальше
 

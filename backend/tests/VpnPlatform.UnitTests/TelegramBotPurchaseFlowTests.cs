@@ -292,8 +292,29 @@ public class TelegramBotPurchaseFlowTests
         await service.ProcessUpdateAsync(SuccessfulPaymentUpdate(405, attempt.Id, "mini-app-charge", amount: 190), headers, null);
         Assert.True(paid.IsSuccess, paid.Error);
         Assert.Equal(OrderStatus.Completed, (await db.Orders.SingleAsync(row => row.Id == order.Value.Id)).Status);
-        Assert.Single(await db.Subscriptions.ToListAsync());
-        Assert.Single(await db.AccessCredentials.ToListAsync());
+        var subscription = await db.Subscriptions.AsNoTracking().SingleAsync();
+        var access = await db.AccessCredentials.AsNoTracking().SingleAsync();
+        var renewal = await orders.CreateOrderAsync(starsCommand with
+        {
+            Type = OrderType.Renewal,
+            IsFirstPurchase = false,
+            RenewalSubscriptionId = subscription.Id
+        });
+        Assert.True(renewal.IsSuccess, renewal.Error);
+        var renewalInvoice = await service.PrepareMiniAppInvoiceAsync(user.Id, renewal.Value!.Id, default);
+        Assert.True(renewalInvoice.IsSuccess, renewalInvoice.Error);
+        Assert.Equal(190m, renewalInvoice.Value!.Amount);
+        var renewalAttempt = await db.Payments.SingleAsync(row => row.OrderId == renewal.Value.Id);
+        var renewalCheckout = await service.ProcessUpdateAsync(PreCheckoutUpdate(409, renewalAttempt.Id, 190, "XTR"), headers, null);
+        Assert.True(renewalCheckout.Value!.PreCheckoutOk);
+        var renewed = await service.ProcessUpdateAsync(SuccessfulPaymentUpdate(410, renewalAttempt.Id, "mini-app-renewal-charge", amount: 190), headers, null);
+        await service.ProcessUpdateAsync(SuccessfulPaymentUpdate(411, renewalAttempt.Id, "mini-app-renewal-charge", amount: 190), headers, null);
+        Assert.True(renewed.IsSuccess, renewed.Error);
+        var extendedSubscription = await db.Subscriptions.AsNoTracking().SingleAsync();
+        Assert.Equal(subscription.Id, extendedSubscription.Id);
+        Assert.Equal(subscription.EndAt.AddDays(tariff.DurationDays), extendedSubscription.EndAt);
+        Assert.Equal(1, extendedSubscription.RenewalCount);
+        Assert.Equal(access.Id, (await db.AccessCredentials.AsNoTracking().SingleAsync()).Id);
         var support = await service.ProcessUpdateAsync(Update(408, "/paysupport"), headers, null);
         Assert.Contains("сообщение для поддержки", support.Value!.ResponseText);
     }

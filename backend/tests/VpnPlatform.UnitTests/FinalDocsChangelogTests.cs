@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Xunit;
@@ -235,17 +236,18 @@ public class FinalDocsChangelogTests
             .First();
         var releaseId = latestRelease.GetProperty("releaseId").GetString() ?? string.Empty;
         var version = latestRelease.GetProperty("version").GetString() ?? string.Empty;
+        var releaseDate = latestRelease.GetProperty("releasedAt").GetDateTimeOffset().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         var changelogTopEntry = Regex.Match(
             changelog,
-            @"(?s)\A# Changelog\s+## (?<version>[^\r\n]+?) - 2026-08-31(?<body>.*?)(?:\r?\n## |\z)");
+            $@"(?s)\A# Changelog\s+## (?<version>[^\r\n]+?) - {releaseDate}(?<body>.*?)(?:\r?\n## |\z)");
         Assert.True(changelogTopEntry.Success, "CHANGELOG.md must start with the latest release block.");
         Assert.Contains(version, changelogTopEntry.Groups["version"].Value, StringComparison.Ordinal);
         Assert.Contains(releaseId, changelogTopEntry.Groups["body"].Value, StringComparison.OrdinalIgnoreCase);
 
         var testResultsTopEntry = Regex.Match(
             testResults,
-            @"(?s)\A# .+?\r?\n\r?\nДата проверки: 2026-08-31\.\s+## Check 2026-08-31: (?<title>[^\r\n]+)(?<body>.*?)(?:\r?\n## Check |\z)");
+            $@"(?s)\A# .+?\r?\n\r?\nДата проверки: {releaseDate}\.\s+## Check {releaseDate}: (?<title>[^\r\n]+)(?<body>.*?)(?:\r?\n## Check |\z)");
         Assert.True(testResultsTopEntry.Success, "TEST_RESULTS.md must start with the latest release check block.");
         Assert.Contains(releaseId, testResultsTopEntry.Groups["body"].Value, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(version, testResultsTopEntry.Groups["body"].Value, StringComparison.Ordinal);

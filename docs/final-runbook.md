@@ -234,7 +234,8 @@ dotnet test backend\tests\VpnPlatform.UnitTests\VpnPlatform.UnitTests.csproj --c
 - admin action target-section capability boundary for all typed dispatcher callsites: OK.
 - production admin VPS smoke: preflight `10/10`, login/logout, admin API и `17/17` sections passed, failed/blocked/skipped `0`; sanitized evidence сохранено в `docs/evidence`.
 - production VPN panel smoke: GitHub run `33365986521` подключил deployed API к реальному 3x-ui, подтвердил health-check, secret-redacted admin GET, sync `1` active inbound и production-ноду `Ready/Healthy`; sanitized report `docs/evidence/vpn-live-smoke-2026-08-31.json` содержит `3 passed / 6 blocked`.
-- latest "Что нового": `2026-08-31-production-vpn-panel-smoke`, версия `0.756.0`; устойчивый production VPN mode и повторяемый real-VPS smoke готовы для ручного acceptance.
+- Релиз `2026-08-31-production-vpn-panel-smoke` (`0.756.0`) добавил устойчивый production VPN mode и повторяемый VPS smoke.
+- Текущий релиз `2026-12-03-telegram-mini-app` (`0.757.0`) включает Mini App, Stars и Crypto Pay. [Порядок приёмки](release-decision.md)
 - roadmap progress: `784/798` closed, readiness `98.2%`, `14` remaining, `13` open, `1` in progress and `0` blocked.
 - полноценный production по-прежнему требует реального SMTP; degraded deployment и полный production smoke ещё не подтверждены на VPS.
 - release decision: `staging-ready baseline`, подробнее в `docs/release-decision.md`.

@@ -949,6 +949,13 @@ test('Telegram Mini App opens the existing cabinet without using a browser sessi
   await expect(page.getByText('Счёт закрыт. Статус заказа обновится после подтверждения Telegram.')).toBeVisible()
   expect(api.getLastRequest('/api/me/telegram/mini-app/invoice')?.body).toEqual({ tariffId: 'telegram-monthly' })
   expect(await page.evaluate(() => Reflect.get(window, 'openedTestInvoice'))).toBe('https://t.me/$mini-app-invoice')
+  await page.getByRole('button', { name: 'Продлить за Stars' }).click()
+  await expect(page.getByText('Счёт закрыт. Статус заказа обновится после подтверждения Telegram.')).toBeVisible()
+  expect(api.getRequestCount('/api/me/telegram/mini-app/invoice', 'POST')).toBe(2)
+  expect(api.getLastRequest('/api/me/telegram/mini-app/invoice')?.body).toEqual({
+    tariffId: subscription.tariffId,
+    subscriptionId: subscription.id
+  })
   expect(api.getRequestCount('/api/public/payments/providers', 'GET')).toBe(0)
   await expect(page.getByRole('link', { name: 'Тарифы', exact: true })).toHaveAttribute('href', '#telegram-tariffs')
   await expect(page.getByRole('link', { name: 'Помощь', exact: true })).toHaveAttribute('href', '#user-help')

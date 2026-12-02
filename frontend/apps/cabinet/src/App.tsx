@@ -1615,7 +1615,9 @@ export function App() {
                   {!isTerminal && <p className="muted">Инструкция: импортируйте ссылку или QR-код в совместимый VLESS/Xray клиент. Если доступ требует проверки, дождитесь подтверждения администратора.</p>}
                   {renewalAvailability.canRenew ? (
                     <div className="toolbar">
-                      <PrimaryButton disabled={busy || !provider} aria-busy={busy} onClick={() => void handleRenew(subscription)}>Продлить</PrimaryButton>
+                      <PrimaryButton disabled={busy || (!isTelegramMiniApp && !provider)} aria-busy={busy} onClick={() => void handleRenew(subscription)}>
+                        {isTelegramMiniApp ? 'Продлить за Stars' : 'Продлить'}
+                      </PrimaryButton>
                     </div>
                   ) : (
                     <p className="safe-note" role="status">{renewalAvailability.reason}</p>
