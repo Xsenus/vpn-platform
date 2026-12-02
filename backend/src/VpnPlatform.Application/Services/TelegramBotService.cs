@@ -1636,11 +1636,12 @@ public class TelegramBotService
 
         if (existing is null)
         {
+            var runtime = _runtimeSettings is null ? null : await _runtimeSettings.LoadAsync(cancellationToken);
             existing = new PaymentAttempt
             {
                 OrderId = order.Id,
                 Provider = PaymentProvider.TelegramStars,
-                ProviderMode = PaymentProviderMode.Production,
+                ProviderMode = runtime?.UseTestEnvironment == true ? PaymentProviderMode.Sandbox : PaymentProviderMode.Production,
                 ProviderPaymentId = $"tgstars_{Guid.NewGuid():N}",
                 IdempotencyKey = HashRawPayload($"tgstars:{order.Id:N}"),
                 Amount = order.Amount,

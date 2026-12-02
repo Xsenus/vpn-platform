@@ -39,7 +39,8 @@ public sealed class TelegramBotRuntimeSettingsService
             NormalizeMode(ReadSetting(settings, ModeKey, _configuration["TelegramBot:Mode"] ?? "LongPolling")),
             ReadProtectedSetting(settings, BotTokenProtectedKey) ?? _configuration["TelegramBot:BotToken"] ?? string.Empty,
             ReadProtectedSetting(settings, SecretTokenProtectedKey) ?? _configuration["TelegramBot:SecretToken"] ?? string.Empty,
-            ReadSetting(settings, WebAppUrlKey, _configuration["TelegramBot:WebAppUrl"] ?? string.Empty));
+            ReadSetting(settings, WebAppUrlKey, _configuration["TelegramBot:WebAppUrl"] ?? string.Empty),
+            ReadConfigBool("TelegramBot:UseTestEnvironment"));
     }
 
     private string? ReadProtectedSetting(IReadOnlyDictionary<string, string> settings, string key)
@@ -72,4 +73,8 @@ public sealed class TelegramBotRuntimeSettingsService
         => string.Equals(mode, "Webhook", StringComparison.OrdinalIgnoreCase) ? "Webhook" : "LongPolling";
 }
 
-public sealed record TelegramBotRuntimeSettings(bool Enabled, string Mode, string BotToken, string SecretToken, string WebAppUrl = "");
+public sealed record TelegramBotRuntimeSettings(bool Enabled, string Mode, string BotToken, string SecretToken, string WebAppUrl = "", bool UseTestEnvironment = false)
+{
+    public string MethodUrl(string method)
+        => $"https://api.telegram.org/bot{BotToken}/{(UseTestEnvironment ? "test/" : string.Empty)}{method}";
+}

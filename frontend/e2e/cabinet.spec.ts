@@ -950,6 +950,8 @@ test('Telegram Mini App opens the existing cabinet without using a browser sessi
   expect(api.getLastRequest('/api/me/telegram/mini-app/invoice')?.body).toEqual({ tariffId: 'telegram-monthly' })
   expect(await page.evaluate(() => Reflect.get(window, 'openedTestInvoice'))).toBe('https://t.me/$mini-app-invoice')
   expect(api.getRequestCount('/api/public/payments/providers', 'GET')).toBe(0)
+  await expect(page.getByRole('link', { name: 'Тарифы', exact: true })).toHaveAttribute('href', '#telegram-tariffs')
+  await expect(page.getByRole('link', { name: 'Помощь', exact: true })).toHaveAttribute('href', '#user-help')
 })
 
 test('cabinet registration leaves the optional name empty for a long valid email', async ({ page }) => {

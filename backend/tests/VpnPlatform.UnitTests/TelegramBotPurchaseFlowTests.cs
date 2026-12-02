@@ -246,6 +246,7 @@ public class TelegramBotPurchaseFlowTests
         {
             ["TelegramBot:Enabled"] = "true",
             ["TelegramBot:WebAppUrl"] = "https://cabinet.example.test/telegram",
+            ["TelegramBot:UseTestEnvironment"] = "true",
             ["TelegramBot:StarsPrices:monthly"] = "190"
         }).Build();
         var settings = new TelegramBotRuntimeSettingsService(db, configuration, new TestSecretProtector());
@@ -282,6 +283,7 @@ public class TelegramBotPurchaseFlowTests
         Assert.False((await service.PrepareMiniAppInvoiceAsync(Guid.NewGuid(), order.Value.Id, default)).IsSuccess);
         var attempt = await db.Payments.SingleAsync();
         Assert.Equal(190m, attempt.Amount);
+        Assert.Equal(PaymentProviderMode.Sandbox, attempt.ProviderMode);
         var wrongAmount = await service.ProcessUpdateAsync(PreCheckoutUpdate(402, attempt.Id, 490, "XTR"), headers, null);
         var correctAmount = await service.ProcessUpdateAsync(PreCheckoutUpdate(403, attempt.Id, 190, "XTR"), headers, null);
         Assert.False(wrongAmount.Value!.PreCheckoutOk);

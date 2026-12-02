@@ -1192,17 +1192,17 @@ export function App() {
     <>
       <SkipLink />
       <header className="topbar">
-        <a className="app-brand" href={publicWebUrl}>VPN Platform</a>
+        <a className="app-brand" href={isTelegramMiniApp ? '#cabinet-home' : publicWebUrl}>VPN Platform</a>
         <nav aria-label="Основная навигация">
           {(!isTelegramMiniApp || profile) && <a href={tariffsHref}>Тарифы</a>}
-          <a href={`${publicWebUrl}/help`}>Помощь</a>
-          <a className="active" href={isTelegramMiniApp ? '/telegram' : '/'} aria-current="page">Кабинет</a>
+          {isTelegramMiniApp ? <a href="#user-help">Помощь</a> : <a href={`${publicWebUrl}/help`}>Помощь</a>}
+          <a className="active" href={isTelegramMiniApp ? '#cabinet-home' : '/'} aria-current="page">Кабинет</a>
           {token && <button type="button" className="nav-button" onClick={() => setAppVersionOpenSignal((value) => value + 1)}>Что нового</button>}
         </nav>
       </header>
 
       <PageShell title="Личный кабинет">
-      <div className="page-intro">
+      <div id="cabinet-home" className="page-intro">
         <div>
           <h2 className="page-heading">Мой VPN-доступ</h2>
           <p className="muted no-margin-bottom">Подписки, ключи, QR-коды, платежи и Telegram-привязка в одном месте.</p>
@@ -1230,7 +1230,7 @@ export function App() {
                 <li><strong>Продление.</strong> Нажмите «Продлить» у активной подписки и оплатите новый заказ.</li>
                 <li><strong>Поддержка.</strong> Создайте обращение в поддержку, если платёж завис или ссылка не появилась.</li>
               </ol>
-              <a className="button button-ghost" href={`${publicWebUrl}/help`}>Открыть полную инструкцию</a>
+              {!isTelegramMiniApp && <a className="button button-ghost" href={`${publicWebUrl}/help`}>Открыть полную инструкцию</a>}
             </div>
           </details>
         </Card>

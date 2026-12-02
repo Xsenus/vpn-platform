@@ -58,11 +58,14 @@ public class TelegramBotProcessBoundaryTests
     {
         var root = FindRepositoryRoot();
         var polling = File.ReadAllText(Path.Combine(root, "backend", "src", "VpnPlatform.TelegramBot", "TelegramLongPollingService.cs"));
-        var client = File.ReadAllText(Path.Combine(root, "backend", "src", "VpnPlatform.TelegramBot", "TelegramHttpClient.cs"));
+        var process = File.ReadAllText(Path.Combine(root, "backend", "src", "VpnPlatform.TelegramBot", "Program.cs"));
+        var client = File.ReadAllText(Path.Combine(root, "backend", "src", "VpnPlatform.Infrastructure", "Services", "TelegramBotHttpClient.cs"));
 
         Assert.Contains("RecoverPendingDeliveriesAsync", polling, StringComparison.Ordinal);
         Assert.Contains("GetPendingUpdateIdsAsync", polling, StringComparison.Ordinal);
         Assert.Contains("delivery.DeliverAsync", polling, StringComparison.Ordinal);
+        Assert.DoesNotContain("ITelegramInvoiceProvider", process, StringComparison.Ordinal);
+        Assert.Contains("GetRequiredService<TelegramBotRuntimeSettingsService>", polling, StringComparison.Ordinal);
         Assert.Contains("Telegram sendMessage failed with HTTP", client, StringComparison.Ordinal);
         Assert.Contains("Telegram answerPreCheckoutQuery failed with HTTP", client, StringComparison.Ordinal);
     }

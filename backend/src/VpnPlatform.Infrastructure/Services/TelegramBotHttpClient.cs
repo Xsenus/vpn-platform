@@ -49,7 +49,7 @@ public sealed class TelegramBotHttpClient : ITelegramInvoiceProvider
             body["chat_id"] = request.TelegramUserId;
         }
 
-        using var response = await PostJsonAsync(settings.BotToken, method, body, cancellationToken);
+        using var response = await PostJsonAsync(settings, method, body, cancellationToken);
         var raw = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
@@ -92,7 +92,7 @@ public sealed class TelegramBotHttpClient : ITelegramInvoiceProvider
             payload["error_message"] = errorMessage;
         }
 
-        using var response = await PostJsonAsync(settings.BotToken, "answerPreCheckoutQuery", payload, cancellationToken);
+        using var response = await PostJsonAsync(settings, "answerPreCheckoutQuery", payload, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             _logger.LogWarning("Telegram answerPreCheckoutQuery failed with status {StatusCode}", response.StatusCode);
@@ -120,7 +120,7 @@ public sealed class TelegramBotHttpClient : ITelegramInvoiceProvider
             payload["reply_markup"] = JsonSerializer.Deserialize<JsonElement>(replyMarkupJson);
         }
 
-        using var response = await PostJsonAsync(settings.BotToken, "sendMessage", payload, cancellationToken);
+        using var response = await PostJsonAsync(settings, "sendMessage", payload, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             _logger.LogWarning("Telegram sendMessage to chat {ChatId} failed with status {StatusCode}", chatId, response.StatusCode);
@@ -128,12 +128,11 @@ public sealed class TelegramBotHttpClient : ITelegramInvoiceProvider
         }
     }
 
-    private async Task<HttpResponseMessage> PostJsonAsync(string botToken, string method, object payload, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> PostJsonAsync(TelegramBotRuntimeSettings settings, string method, object payload, CancellationToken cancellationToken)
     {
-        var url = $"https://api.telegram.org/bot{botToken}/{method}";
         var json = JsonSerializer.Serialize(payload, JsonOptions);
         using var content = new StringContent(json, Encoding.UTF8, "application/json");
-        return await _httpClient.PostAsync(url, content, cancellationToken);
+        return await _httpClient.PostAsync(settings.MethodUrl(method), content, cancellationToken);
     }
 
     private static bool IsEnabledAndConfigured(TelegramBotRuntimeSettings settings)

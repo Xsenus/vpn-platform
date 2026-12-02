@@ -33,19 +33,21 @@ public class TelegramLongPollingService : BackgroundService
             return;
         }
 
-        if (!_client.IsEnabledAndConfigured)
-        {
-            _logger.LogWarning("Telegram long polling is enabled but BotToken is missing.");
-            return;
-        }
-
         var offset = await LoadInitialOffsetAsync(stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
+                using var settingsScope = _scopeFactory.CreateScope();
+                var settings = await settingsScope.ServiceProvider.GetRequiredService<TelegramBotRuntimeSettingsService>().LoadAsync(stoppingToken);
+                if (!settings.Enabled || settings.Mode != "LongPolling" || string.IsNullOrWhiteSpace(settings.BotToken))
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                    continue;
+                }
+
                 await RecoverPendingDeliveriesAsync(stoppingToken);
-                var updates = await _client.GetUpdatesAsync(offset, stoppingToken);
+                var updates = await _client.GetUpdatesAsync(offset, settings, stoppingToken);
                 foreach (var raw in updates)
                 {
                     var updateId = ExtractUpdateId(raw);
