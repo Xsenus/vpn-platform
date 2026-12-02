@@ -70,6 +70,7 @@ public class PaymentProviderSandboxSeedTests
         Assert.Equal(8, providers.Count(x => x.IsEnabled && x.Mode == PaymentProviderMode.Sandbox));
         Assert.Contains(providers, x => x.Provider == PaymentProvider.CloudPayments && x.ExtraSettingsJson.Contains("hostedCheckoutUrl", StringComparison.Ordinal));
         Assert.Contains(providers, x => x.Provider == PaymentProvider.TelegramStars && !x.IsEnabled && x.Mode == PaymentProviderMode.Disabled);
+        Assert.Contains(providers, x => x.Provider == PaymentProvider.CryptoPay && !x.IsEnabled && x.Mode == PaymentProviderMode.Disabled);
 
         var sandboxGroup = await db.NodeGroups.AsNoTracking().SingleAsync(x => x.Code == "sandbox");
         Assert.Equal("sandbox", sandboxGroup.Region);
@@ -146,7 +147,7 @@ public class PaymentProviderSandboxSeedTests
         Assert.Contains(accounts, x => x.Provider == PaymentProvider.YooKassa && x.Name == "custom-yookassa");
 
         var webProviders = Enum.GetValues<PaymentProvider>()
-            .Where(x => x != PaymentProvider.TelegramStars)
+            .Where(x => x is not (PaymentProvider.TelegramStars or PaymentProvider.CryptoPay))
             .ToArray();
         foreach (var provider in webProviders)
         {
@@ -170,6 +171,7 @@ public class PaymentProviderSandboxSeedTests
         var publicProviders = Assert.IsAssignableFrom<IReadOnlyCollection<PublicPaymentProviderDto>>(ok.Value);
         Assert.Equal(webProviders.Length, publicProviders.Count);
         Assert.DoesNotContain(publicProviders, x => x.Provider == nameof(PaymentProvider.TelegramStars));
+        Assert.DoesNotContain(publicProviders, x => x.Provider == nameof(PaymentProvider.CryptoPay));
         Assert.Contains(publicProviders, x => x.Provider == nameof(PaymentProvider.CloudPayments));
         Assert.Contains(publicProviders, x => x.Provider == nameof(PaymentProvider.PayPal));
     }

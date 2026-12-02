@@ -49,6 +49,10 @@ public class PaymentWebhooksController : ControllerBase
     [HttpPost("paypal")]
     public Task<IActionResult> PayPal(CancellationToken cancellationToken) => Handle(PaymentProvider.PayPal, cancellationToken);
 
+    [HttpPost("crypto-pay")]
+    [RequestSizeLimit(65_536)]
+    public Task<IActionResult> CryptoPay(CancellationToken cancellationToken) => Handle(PaymentProvider.CryptoPay, cancellationToken);
+
     private async Task<IActionResult> Handle(PaymentProvider providerType, CancellationToken cancellationToken, string? eventType = null)
     {
         using var reader = new StreamReader(Request.Body, Encoding.UTF8);

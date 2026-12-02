@@ -40,6 +40,12 @@ public class OrderService
             return Result<OrderDto>.Failure("Payment provider is not supported.");
         }
 
+        if (command.TelegramStarsPrice.HasValue && (command.TelegramStarsPrice.Value <= 0 || command.Channel != ChannelType.Telegram
+            || command.PaymentProvider != PaymentProvider.TelegramStars || !string.IsNullOrWhiteSpace(command.PromoCode)))
+        {
+            return Result<OrderDto>.Failure("Invalid Telegram Stars order price.");
+        }
+
         var tariff = await _db.Tariffs.FirstOrDefaultAsync(x => x.Id == command.TariffId && x.IsActive, cancellationToken);
         if (tariff is null)
         {
@@ -118,6 +124,11 @@ public class OrderService
             return Result<OrderDto>.Failure("Payment provider selection is available only for Telegram orders.");
         }
 
+        if (order.Currency == "XTR" && provider != PaymentProvider.TelegramStars)
+        {
+            return Result<OrderDto>.Failure("This order is priced in Telegram Stars.");
+        }
+
         if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= _clock.UtcNow)
         {
             return Result<OrderDto>.Failure("Payment provider can be selected only for a live pending order.");
@@ -183,6 +194,7 @@ public class OrderService
                 x.TariffId == command.TariffId &&
                 x.Type == command.Type &&
                 x.Channel == command.Channel &&
+                (command.Channel != ChannelType.Telegram || (x.Currency == "XTR") == command.TelegramStarsPrice.HasValue) &&
                 x.PromoCodeId == (promo == null ? null : promo.Id) &&
                 x.Status == OrderStatus.PendingPayment)
             .ToListAsync(cancellationToken);
@@ -216,7 +228,7 @@ public class OrderService
         }
 
         var expiresAt = now.AddMinutes(15);
-        var amount = tariff.Price;
+        var amount = command.TelegramStarsPrice ?? tariff.Price;
         if (promo is not null)
         {
             amount = promo.DiscountType.Equals("percent", StringComparison.OrdinalIgnoreCase)
@@ -241,7 +253,7 @@ public class OrderService
             PaymentProvider = command.PaymentProvider,
             Status = OrderStatus.PendingPayment,
             Amount = amount,
-            Currency = tariff.Currency,
+            Currency = command.TelegramStarsPrice.HasValue ? "XTR" : tariff.Currency,
             PromoCodeId = promo?.Id,
             ExpiresAt = expiresAt,
             IsFirstPurchase = isFirstPurchase,
@@ -619,6 +631,11 @@ public class OrderService
         if (promoCodeId.HasValue)
         {
             source += $":promo:{promoCodeId.Value:N}";
+        }
+
+        if (command.TelegramStarsPrice.HasValue)
+        {
+            source += ":xtr";
         }
 
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)));

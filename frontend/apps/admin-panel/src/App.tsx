@@ -79,7 +79,7 @@ const TOKEN_STORAGE_KEY = 'vpn-platform-admin-token'
 const REFRESH_TOKEN_STORAGE_KEY = 'vpn-platform-admin-refresh-token'
 const ADMIN_EMAIL_STORAGE_KEY = 'vpn-platform-admin-email'
 const yookassaAllowedIps = '185.71.76.0/27,185.71.77.0/27,77.75.153.0/25,77.75.156.11,77.75.156.35,77.75.154.128/25,2a02:5180::/32'
-const paymentProviderOptions: PaymentProvider[] = ['YooKassa', 'RoboKassa', 'YooMoney', 'TelegramStars', 'CloudPayments', 'TBankAcquiring', 'Prodamus', 'Stripe', 'PayPal']
+const paymentProviderOptions: PaymentProvider[] = ['YooKassa', 'RoboKassa', 'YooMoney', 'TelegramStars', 'CloudPayments', 'TBankAcquiring', 'Prodamus', 'Stripe', 'PayPal', 'CryptoPay']
 const adminAuthRequiredMessage = 'Войдите как администратор, чтобы включить загрузку данных и действия в разделах.'
 const archivedVpnPanelReadOnlyMessage = 'Архивная VPN-панель доступна только для просмотра.'
 
@@ -307,6 +307,27 @@ const paymentProviderSetup: Record<PaymentProvider, PaymentProviderSetup> = {
     extraSettingsPlaceholder: '{}',
     extraSettingsHint: 'Для sandbox используйте https://api-m.sandbox.paypal.com.',
     extraSettingsFields: [],
+    allowedIps: '',
+    useWebhookIpAllowList: false
+  },
+  CryptoPay: {
+    title: 'Crypto Pay',
+    userName: 'Криптовалюта',
+    channel: 'web',
+    summary: 'Криптооплата на сайте через выставленный счёт Crypto Pay. Адрес API зависит от режима.',
+    shopIdLabel: 'ID приложения',
+    shopIdPlaceholder: 'ID из Crypto Pay',
+    secretLabel: 'API-токен',
+    secretPlaceholder: 'Токен выбранного режима',
+    webhookSecretLabel: '',
+    webhookSecretPlaceholder: '',
+    apiBaseUrl: '',
+    apiBaseUrlLabel: 'Crypto Pay API',
+    returnUrlLabel: 'URL возврата',
+    webhookUrlLabel: 'HTTPS URL webhook',
+    extraSettingsPlaceholder: '{}',
+    extraSettingsHint: 'Подпись webhook проверяется тем же API-токеном.',
+    extraSettingsFields: [{ key: 'acceptedAssets', label: 'Принимаемые активы', placeholder: 'USDT,TON,BTC', hint: 'Перечислите тикеры через запятую.' }],
     allowedIps: '',
     useWebhookIpAllowList: false
   }
@@ -4714,9 +4735,9 @@ export function App() {
               <legend>Подключение и безопасность</legend>
               <div className="form-grid">
                 <label><span>{providerFormSetup.shopIdLabel}</span><input value={providerForm.shopId} onChange={(e) => updateProviderForm('shopId', e.target.value)} placeholder={providerFormSetup.shopIdPlaceholder} /></label>
-                <label><span>{providerFormSetup.apiBaseUrlLabel}</span><input value={providerForm.apiBaseUrl} onChange={(e) => updateProviderForm('apiBaseUrl', e.target.value)} placeholder={providerFormSetup.apiBaseUrl || 'https://api.provider.example'} type="url" inputMode="url" /></label>
+                {providerForm.provider !== 'CryptoPay' && <label><span>{providerFormSetup.apiBaseUrlLabel}</span><input value={providerForm.apiBaseUrl} onChange={(e) => updateProviderForm('apiBaseUrl', e.target.value)} placeholder={providerFormSetup.apiBaseUrl || 'https://api.provider.example'} type="url" inputMode="url" /></label>}
                 <SecretField configured={editingProviderAccount?.hasSecretKey} label={providerFormSetup.secretLabel} placeholder={providerFormSetup.secretPlaceholder} value={providerForm.secretKey ?? ''} onChange={(value) => updateProviderForm('secretKey', value)} />
-                <SecretField configured={editingProviderAccount?.hasWebhookSecret} label={providerFormSetup.webhookSecretLabel} placeholder={providerFormSetup.webhookSecretPlaceholder} value={providerForm.webhookSecret ?? ''} onChange={(value) => updateProviderForm('webhookSecret', value)} />
+                {providerForm.provider !== 'CryptoPay' && <SecretField configured={editingProviderAccount?.hasWebhookSecret} label={providerFormSetup.webhookSecretLabel} placeholder={providerFormSetup.webhookSecretPlaceholder} value={providerForm.webhookSecret ?? ''} onChange={(value) => updateProviderForm('webhookSecret', value)} />}
                 <label><span>{providerFormSetup.returnUrlLabel}</span><input value={providerForm.returnUrl} onChange={(e) => updateProviderForm('returnUrl', e.target.value)} placeholder="https://example.com/checkout" type="url" inputMode="url" /></label>
                 <label><span>{providerFormSetup.webhookUrlLabel}</span><input value={providerForm.webhookUrl} onChange={(e) => updateProviderForm('webhookUrl', e.target.value)} placeholder="https://api.example.com/api/webhooks/payments/provider" type="url" inputMode="url" /></label>
                 <label><span>Разрешенные IP для webhook</span><input value={providerForm.allowedWebhookIpRangesCsv} onChange={(e) => updateProviderForm('allowedWebhookIpRangesCsv', e.target.value)} placeholder="185.71.76.0/27, 185.71.77.0/27" /></label>

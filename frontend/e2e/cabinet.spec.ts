@@ -386,6 +386,16 @@ async function mockCabinetApi(page: Page) {
       return
     }
 
+    if (method === 'GET' && path === '/api/me/telegram/mini-app/tariffs') {
+      await fulfillJson(route, [{ id: 'telegram-monthly', name: 'Telegram на месяц', description: 'VPN-доступ', durationDays: 30, stars: 190 }])
+      return
+    }
+
+    if (method === 'POST' && path === '/api/me/telegram/mini-app/invoice') {
+      await fulfillJson(route, { orderId: 'mini-app-order', amount: 190, currency: 'XTR', invoiceUrl: 'https://t.me/$mini-app-invoice' })
+      return
+    }
+
     if (method === 'POST' && path === '/api/auth/refresh') {
       if (refreshFailureStatus !== null) {
         await fulfillJson(route, { error: 'invalid_refresh_token' }, refreshFailureStatus)
@@ -918,7 +928,13 @@ test('Telegram Mini App opens the existing cabinet without using a browser sessi
   const api = await mockCabinetApi(page)
   await seedCabinetSession(page, 'access-token-existing-web', 'refresh-token-existing-web')
   await page.addInitScript(() => {
-    Object.assign(window, { Telegram: { WebApp: { initData: 'auth_date=1&hash=signed-for-test', ready() {}, expand() {} } } })
+    Object.assign(window, { Telegram: { WebApp: {
+      initData: 'auth_date=1&hash=signed-for-test', ready() {}, expand() {},
+      openInvoice(url: string, callback: (status: string) => void) {
+        Object.assign(window, { openedTestInvoice: url })
+        callback('pending')
+      }
+    } } })
   })
   await page.goto('/telegram')
   await expect(page.getByRole('heading', { name: 'Вход через Telegram' })).toBeVisible()
@@ -929,6 +945,11 @@ test('Telegram Mini App opens the existing cabinet without using a browser sessi
   expect(api.getLastRequest('/api/auth/telegram/mini-app')?.body).toEqual({ initData: 'auth_date=1&hash=signed-for-test' })
   expect(api.getRequestCount('/api/auth/telegram/mini-app', 'POST')).toBe(1)
   expect(await page.evaluate(() => sessionStorage.getItem('vpn-platform-cabinet-token'))).toBe('access-token-existing-web')
+  await page.getByRole('button', { name: 'Купить за 190 Stars' }).click()
+  await expect(page.getByText('Счёт закрыт. Статус заказа обновится после подтверждения Telegram.')).toBeVisible()
+  expect(api.getLastRequest('/api/me/telegram/mini-app/invoice')?.body).toEqual({ tariffId: 'telegram-monthly' })
+  expect(await page.evaluate(() => Reflect.get(window, 'openedTestInvoice'))).toBe('https://t.me/$mini-app-invoice')
+  expect(api.getRequestCount('/api/public/payments/providers', 'GET')).toBe(0)
 })
 
 test('cabinet registration leaves the optional name empty for a long valid email', async ({ page }) => {

@@ -10,6 +10,7 @@ export type PaymentProvider =
   | 'Prodamus'
   | 'Stripe'
   | 'PayPal'
+  | 'CryptoPay'
 export type PaymentProviderMode = 'Disabled' | 'Sandbox' | 'Production'
 
 export type PublicPaymentProviderDto = {
@@ -184,6 +185,9 @@ export type AuthResponse = {
 }
 
 export type AuthFormMode = 'login' | 'register'
+
+export type TelegramMiniAppTariff = { id: string; name: string; description: string; durationDays: number; stars: number }
+export type TelegramMiniAppInvoice = { orderId: string; amount: number; currency: 'XTR'; invoiceUrl: string }
 
 export type ForgotPasswordResponse = {
   accepted: boolean
@@ -1450,7 +1454,8 @@ const paymentProviderValues = new Set<PaymentProvider>([
   'TBankAcquiring',
   'Prodamus',
   'Stripe',
-  'PayPal'
+  'PayPal',
+  'CryptoPay'
 ])
 
 export function isPaymentProvider(value: unknown): value is PaymentProvider {
@@ -3612,6 +3617,33 @@ export class ApiClient {
       body: JSON.stringify({ initData }),
       errorMessage: 'Не удалось войти через Telegram. Откройте Mini App заново.'
     }, 'object', isAuthResponse)
+  }
+
+  setTelegramWebCredentials(token: string, email: string, password: string): Promise<AuthResponse> {
+    return this.request<AuthResponse>('/api/auth/telegram/web-credentials', {
+      method: 'POST', token, body: JSON.stringify({ email, password }),
+      errorMessage: 'Не удалось настроить вход по email.'
+    }, 'object', isAuthResponse)
+  }
+
+  getTelegramMiniAppTariffs(token: string): Promise<TelegramMiniAppTariff[]> {
+    return this.request<TelegramMiniAppTariff[]>('/api/me/telegram/mini-app/tariffs', { token }, 'array', value =>
+      Array.isArray(value) && value.every(item => isRecord(item) && typeof item.id === 'string' && typeof item.name === 'string'
+        && typeof item.description === 'string' && typeof item.durationDays === 'number' && typeof item.stars === 'number'
+        && Number.isSafeInteger(item.stars) && item.stars > 0))
+  }
+
+  prepareTelegramMiniAppInvoice(token: string, selection: { tariffId: string; subscriptionId?: string } | { orderId: string }): Promise<TelegramMiniAppInvoice> {
+    const path = 'orderId' in selection
+      ? `/api/me/telegram/mini-app/orders/${encodeURIComponent(selection.orderId)}/invoice`
+      : '/api/me/telegram/mini-app/invoice'
+    return this.request<TelegramMiniAppInvoice>(path, {
+      method: 'POST', token,
+      body: 'orderId' in selection ? undefined : JSON.stringify(selection),
+      errorMessage: 'Не удалось подготовить счёт Telegram Stars.'
+    }, 'object', value => isRecord(value) && typeof value.orderId === 'string' && typeof value.amount === 'number'
+      && Number.isSafeInteger(value.amount) && value.amount > 0 && value.currency === 'XTR'
+      && typeof value.invoiceUrl === 'string' && /^https:\/\/t\.me\/\$[A-Za-z0-9_-]+$/.test(value.invoiceUrl))
   }
 
   logout(token?: string | null, refreshToken?: string | null): Promise<{ status: string }> {

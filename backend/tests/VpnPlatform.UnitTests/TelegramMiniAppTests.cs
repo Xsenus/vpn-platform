@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
@@ -66,6 +67,26 @@ public sealed class TelegramMiniAppTests
         await fixture.Bot.UnlinkAsync(user.Id);
         Assert.IsType<UnauthorizedObjectResult>(await fixture.Auth.Refresh(new RefreshTokenRequest(response.RefreshToken), default));
         Assert.IsType<UnauthorizedObjectResult>(await fixture.Auth.LoginTelegramMiniApp(request, fixture.Settings, fixture.Bot, default));
+    }
+
+    [Fact]
+    public async Task Telegram_profile_can_add_web_sign_in_without_creating_another_user()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var request = new TelegramMiniAppLoginRequest(Sign(12345, Now));
+        var first = await fixture.Auth.LoginTelegramMiniApp(request, fixture.Settings, fixture.Bot, default);
+        var initial = Assert.IsType<AuthResponse>(Assert.IsType<OkObjectResult>(first).Value);
+        var userId = (await fixture.Db.Users.SingleAsync()).Id;
+        fixture.Auth.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId.ToString())], "test"));
+
+        var credentials = new LoginRequest("telegram-user@example.test", "TestPassword123!");
+        Assert.IsType<OkObjectResult>(await fixture.Auth.SetTelegramWebCredentials(credentials, default));
+        Assert.IsType<ConflictObjectResult>(await fixture.Auth.SetTelegramWebCredentials(credentials, default));
+        Assert.IsType<UnauthorizedObjectResult>(await fixture.Auth.Refresh(new RefreshTokenRequest(initial.RefreshToken), default));
+        Assert.IsType<OkObjectResult>(await fixture.Auth.Login(credentials, default));
+        Assert.IsType<OkObjectResult>(await fixture.Auth.LoginTelegramMiniApp(request, fixture.Settings, fixture.Bot, default));
+        Assert.Equal(userId, (await fixture.Db.Users.SingleAsync()).Id);
+        Assert.Equal(userId, (await fixture.Db.TelegramAccounts.SingleAsync()).UserId);
     }
 
     [Fact]

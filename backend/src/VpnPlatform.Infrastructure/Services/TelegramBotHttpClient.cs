@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using VpnPlatform.Application.Abstractions;
+using VpnPlatform.Application.Common;
 using VpnPlatform.Application.DTOs;
 using VpnPlatform.Application.Services;
 
@@ -35,7 +36,6 @@ public sealed class TelegramBotHttpClient : ITelegramInvoiceProvider
 
         var body = new Dictionary<string, object?>
         {
-            ["chat_id"] = request.TelegramUserId,
             ["title"] = request.Title,
             ["description"] = request.Description,
             ["payload"] = request.Payload,
@@ -43,15 +43,35 @@ public sealed class TelegramBotHttpClient : ITelegramInvoiceProvider
             ["prices"] = new[] { new { label = request.Title, amount = request.TotalAmountMinor } }
         };
 
-        using var response = await PostJsonAsync(settings.BotToken, "sendInvoice", body, cancellationToken);
+        var method = request.ReturnLink ? "createInvoiceLink" : "sendInvoice";
+        if (!request.ReturnLink)
+        {
+            body["chat_id"] = request.TelegramUserId;
+        }
+
+        using var response = await PostJsonAsync(settings.BotToken, method, body, cancellationToken);
         var raw = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            _logger.LogWarning("Telegram sendInvoice to chat {ChatId} failed with status {StatusCode}", request.TelegramUserId, response.StatusCode);
-            throw new InvalidOperationException($"Telegram sendInvoice failed with HTTP {(int)response.StatusCode}.");
+            _logger.LogWarning("Telegram {Method} failed with status {StatusCode}", method, response.StatusCode);
+            throw new InvalidOperationException($"Telegram {method} failed with HTTP {(int)response.StatusCode}.");
         }
 
-        return new TelegramInvoiceResult(request.Payload, raw);
+        if (!request.ReturnLink)
+        {
+            return new TelegramInvoiceResult(request.Payload, raw);
+        }
+
+        using var invoice = JsonDocument.Parse(raw);
+        var root = invoice.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True
+            || !root.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.String
+            || TelegramMiniAppLaunch.NormalizeInvoiceUrl(result.GetString()) is not { } url)
+        {
+            throw new InvalidOperationException("Telegram did not return a valid Stars invoice link.");
+        }
+
+        return new TelegramInvoiceResult(request.Payload, "{\"ok\":true}", url);
     }
 
     public async Task AnswerPreCheckoutQueryAsync(string preCheckoutQueryId, bool ok, string? errorMessage, CancellationToken cancellationToken)

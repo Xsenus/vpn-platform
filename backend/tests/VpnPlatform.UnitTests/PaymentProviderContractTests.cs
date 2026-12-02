@@ -65,7 +65,8 @@ public class PaymentProviderContractTests
             .Select(x => x.Provider)
             .OrderBy(x => x)
             .ToArray();
-        var expected = WebCheckoutProviders.OrderBy(x => x).ToArray();
+        var expected = Enum.GetValues<PaymentProvider>()
+            .Where(PaymentProviderConfigurationRules.SupportsWebCheckout).OrderBy(x => x).ToArray();
 
         Assert.Equal(expected, verifiers);
         Assert.Equal(expected, mappers);

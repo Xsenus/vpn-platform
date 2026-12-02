@@ -14,6 +14,13 @@ Scope:
 - Formatter, strict UTF-8 without BOM, secret scan `739/0`, combined Docker Compose config, production VPN mode contract, cleanup and `git diff --check` pass.
 - Roadmap remains `784/798` closed, readiness `98.2%`, `14` remaining, `13` open, `1` in progress and `0` blocked; this integration pass does not replace missing real payment, SMTP/HTTPS or full staging evidence.
 
+## 2026-12-03 — Telegram Mini App, Stars и криптооплата
+
+- Из Mini App открываются существующие подписки, VPN-ключи, заказы и поддержка. Админка использует отдельный обычный вход с серверными ролями. В профиле Telegram-пользователя можно настроить вход по email для того же аккаунта на сайте.
+- На SQLite подтверждены общая цена и счёт Stars в боте и Mini App, отклонение неверной суммы, обработка двух событий об одном списании и выдача одного VPN-доступа. В веб-кассе создан тестовый счёт Crypto Pay, проверены HMAC уведомления, сверка суммы и счета через API провайдера, обработка дубля и выдача одной подписки. Внешние вызовы платёжных провайдеров в этих тестах заменены заглушками.
+- В изолированном Kestrel на чистой SQLite прошли 8 HTTP-проверок входа из Telegram, добавления email и пароля, отзыва старого токена и входа на сайт в тот же аккаунт. В Nginx 1.27 проверены разрешённое встраивание для `/telegram` и `/telegram/` и сохранение защиты на корневом пути. `docker compose config` прошёл.
+- Прошли 1652 серверных и 197 фронтенд-тестов, TypeScript, сборки трёх приложений, ограничение размера JS админки и 9 сценариев Playwright. Живое списание Stars, оплата через Crypto Pay Testnet и проверка внутри клиента Telegram требуют тестового бота, токена Crypto Pay Testnet и публичного HTTPS-контура. Запросы к Telegram Bot API и Crypto Pay Testnet из Codex Cloud вернули HTTP 403.
+
 ## 2026-12-03 — авторизация Telegram Mini App
 
 - Проверка подписи `initData` привязана к активному токену бота и ограничена пятью минутами. На SQLite подтверждены регистрация Telegram-профиля, повторный вход в тот же профиль, отзыв сессии при отвязке, отказ для заблокированных и привилегированных аккаунтов, а также кнопка запуска в личном чате.

@@ -15,6 +15,7 @@ import {
   CabinetSupportConversationDto,
   CabinetSupportMessageDto,
   TelegramLinkTokenDto,
+  TelegramMiniAppTariff,
   TelegramStatusDto,
   UserProfileDto,
   normalizeApiError,
@@ -146,6 +147,7 @@ export function App() {
   const [telegramStatus, setTelegramStatus] = useState<TelegramStatusDto | null>(null)
   const [telegramLink, setTelegramLink] = useState<TelegramLinkTokenDto | null>(null)
   const [paymentProviders, setPaymentProviders] = useState<PublicPaymentProviderDto[]>([])
+  const [telegramTariffs, setTelegramTariffs] = useState<TelegramMiniAppTariff[]>([])
   const [paymentProvidersLoading, setPaymentProvidersLoading] = useState(true)
   const [paymentProvidersError, setPaymentProvidersError] = useState('')
   const [provider, setProvider] = useState<PaymentProvider | ''>('')
@@ -160,6 +162,8 @@ export function App() {
   const [authPassword, setAuthPassword] = useState('')
   const [authDisplayName, setAuthDisplayName] = useState('')
   const [authReferralCode, setAuthReferralCode] = useState('')
+  const [telegramWebEmail, setTelegramWebEmail] = useState('')
+  const [telegramWebPassword, setTelegramWebPassword] = useState('')
   const [renewalState, setRenewalState] = useState<RenewalState>(null)
   const [retryPaymentState, setRetryPaymentState] = useState<RetryPaymentState>(null)
   const [paymentClockTick, setPaymentClockTick] = useState(0)
@@ -206,6 +210,7 @@ export function App() {
     () => resolveCabinetPublicWebUrl(configuredPublicWebUrl, typeof window === 'undefined' ? undefined : window.location),
     []
   )
+  const tariffsHref = isTelegramMiniApp ? '#telegram-tariffs' : `${publicWebUrl}/tariffs`
 
   const cabinetNow = new Date()
   const activeSubscriptions = useMemo(
@@ -354,6 +359,8 @@ export function App() {
     setResetEmail('')
     setResetToken('')
     setNewPassword('')
+    setTelegramWebEmail('')
+    setTelegramWebPassword('')
     removeSessionStorageItem(TOKEN_STORAGE_KEY)
     removeSessionStorageItem(REFRESH_TOKEN_STORAGE_KEY)
   }
@@ -714,6 +721,14 @@ export function App() {
       setPaymentProvidersLoading(true)
       setPaymentProvidersError('')
       try {
+        if (isTelegramMiniApp) {
+          const tariffs = await api.getTelegramMiniAppTariffs(currentToken)
+          if (!requestIsCurrent()) return false
+          setTelegramTariffs(tariffs)
+          setProvider(tariffs.length > 0 ? 'TelegramStars' : '')
+          return true
+        }
+
         const items = await api.getPublicPaymentProviders()
         if (!requestIsCurrent()) return false
         setPaymentProviders(items)
@@ -723,6 +738,7 @@ export function App() {
       } catch (e: unknown) {
         if (!requestIsCurrent()) return false
         setPaymentProviders([])
+        setTelegramTariffs([])
         setProvider('')
         setPaymentProvidersError(normalizeApiError(e, 'Не удалось загрузить способы оплаты.'))
         return false
@@ -795,6 +811,17 @@ export function App() {
       if (!action.isCurrent() || !await storeSession(response, action.operationId)) return
       setNotice('Вход через Telegram выполнен.')
     })
+  }
+
+  const handleTelegramWebCredentials = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    await runSessionAction('telegram-web-credentials', 'Не удалось настроить вход по email', async (action) => {
+      const response = await api.setTelegramWebCredentials(token, telegramWebEmail.trim(), telegramWebPassword)
+      if (!action.isCurrent() || !await storeSession(response, action.operationId)) return
+      setTelegramWebEmail('')
+      setTelegramWebPassword('')
+      setNotice('Вход по email настроен для этого аккаунта.')
+    }, error => setError(translateAuthError(error, 'Не удалось настроить вход по email')))
   }
 
   const switchAuthMode = (nextMode: 'login' | 'register') => {
@@ -1029,11 +1056,35 @@ export function App() {
     })
   }
 
+  const openTelegramInvoice = async (selection: { tariffId: string; subscriptionId?: string } | { orderId: string }) => {
+    if (!token) return
+    await runSessionAction('telegram-stars-invoice', 'Не удалось открыть счёт Telegram Stars', async (action) => {
+      const webApp = await loadTelegramWebApp()
+      const openInvoice = webApp.openInvoice?.bind(webApp)
+      if (!openInvoice) throw new Error('Обновите Telegram, чтобы открыть счёт Stars.')
+      const invoice = await api.prepareTelegramMiniAppInvoice(token, selection)
+      if (!action.isCurrent()) return
+      const status = await new Promise<string>(resolve => openInvoice(invoice.invoiceUrl, resolve))
+      if (!action.isCurrent()) return
+      if (status === 'failed') throw new Error('Telegram не завершил оплату. Проверьте заказ перед повтором.')
+      if (status === 'paid' || status === 'pending') {
+        await action.reloadAll()
+        if (action.isCurrent()) setNotice('Счёт закрыт. Статус заказа обновится после подтверждения Telegram.')
+      }
+    })
+  }
+
   const handleRetryOrderPayment = async (order: CabinetOrderDto) => {
     if (!token) return
     const paymentAvailability = getOrderPaymentAvailability(order)
     if (!paymentAvailability.canRetry) {
       setError(paymentAvailability.reason ?? 'Этот заказ нельзя оплатить повторно. Создайте новый заказ.')
+      return
+    }
+    if (isTelegramMiniApp) {
+      if (order.paymentProvider === 'TelegramStars' && order.currency === 'XTR') {
+        await openTelegramInvoice({ orderId: order.id })
+      }
       return
     }
     const providerAvailability = getOrderPaymentProviderAvailability(order, paymentProviders)
@@ -1056,6 +1107,10 @@ export function App() {
     const renewalAvailability = getSubscriptionRenewalAvailability(subscription)
     if (!renewalAvailability.canRenew) {
       setError(renewalAvailability.reason ?? 'Эту подписку нельзя продлить.')
+      return
+    }
+    if (isTelegramMiniApp) {
+      await openTelegramInvoice({ tariffId: subscription.tariffId, subscriptionId: subscription.id })
       return
     }
     if (!provider) {
@@ -1139,7 +1194,7 @@ export function App() {
       <header className="topbar">
         <a className="app-brand" href={publicWebUrl}>VPN Platform</a>
         <nav aria-label="Основная навигация">
-          {!isTelegramMiniApp && <a href={`${publicWebUrl}/tariffs`}>Тарифы</a>}
+          {(!isTelegramMiniApp || profile) && <a href={tariffsHref}>Тарифы</a>}
           <a href={`${publicWebUrl}/help`}>Помощь</a>
           <a className="active" href={isTelegramMiniApp ? '/telegram' : '/'} aria-current="page">Кабинет</a>
           {token && <button type="button" className="nav-button" onClick={() => setAppVersionOpenSignal((value) => value + 1)}>Что нового</button>}
@@ -1222,7 +1277,7 @@ export function App() {
                     <EmptyState
                       title="Подписки пока нет"
                       description="Выберите тариф, оплатите заказ и вернитесь в кабинет: здесь появятся статус подписки, ссылка и QR-код."
-                      action={<a className="button" href={`${publicWebUrl}/tariffs`}>Выбрать тариф</a>}
+                      action={<a className="button" href={tariffsHref}>Выбрать тариф</a>}
                     />
                   )}
                 </div>
@@ -1320,14 +1375,14 @@ export function App() {
             <>
               <h3>Сессия и оплата</h3>
               <div className="toolbar">
-                <label>
+                {!isTelegramMiniApp && <label>
                   <span>Способ оплаты для продления</span>
                   <select value={provider} disabled={busy || paymentProvidersLoading || paymentProviders.length === 0} aria-busy={busy} onChange={(e) => setProvider(e.target.value as PaymentProvider)}>
                     {paymentProviders.map((item) => (
                       <option key={item.provider} value={item.provider}>{item.publicName || item.provider}{item.mode === 'Sandbox' ? ' · проверка' : ''}</option>
                     ))}
                   </select>
-                </label>
+                </label>}
                 <PrimaryButton className="button-ghost" disabled={!refreshToken || busy} aria-busy={busy} onClick={() => void handleRefreshSession()}>Обновить сессию</PrimaryButton>
                 <PrimaryButton disabled={!token || busy} aria-busy={busy} onClick={() => void loadAll(token)}>
                   {busy ? 'Обновляем...' : 'Обновить данные'}
@@ -1344,8 +1399,8 @@ export function App() {
                   </PrimaryButton>
                 </div>
               )}
-              {!paymentProvidersLoading && !paymentProvidersError && paymentProviders.length === 0 && <p className="toast-error" role="alert">Нет включенных способов оплаты для оплат из кабинета.</p>}
-              {!paymentProvidersLoading && paymentProviders.length > 0 && <p className="muted">Доступно способов оплаты: {paymentProviders.length}. В списке только включенные и готовые web-провайдеры.</p>}
+              {!isTelegramMiniApp && !paymentProvidersLoading && !paymentProvidersError && paymentProviders.length === 0 && <p className="toast-error" role="alert">Нет включенных способов оплаты для оплат из кабинета.</p>}
+              {!isTelegramMiniApp && !paymentProvidersLoading && paymentProviders.length > 0 && <p className="muted">Доступно способов оплаты: {paymentProviders.length}. В списке только включенные и готовые web-провайдеры.</p>}
             </>
           )}
           {busy && <LoadingBlock label="Загружаем кабинет..." />}
@@ -1354,7 +1409,26 @@ export function App() {
         </Card>
       </div>
 
-      <div className="section">
+      {isTelegramMiniApp && profile && (
+        <div id="telegram-tariffs" className="section">
+          <Card>
+            <h3>Тарифы с оплатой Stars</h3>
+            {!paymentProvidersLoading && telegramTariffs.length === 0 && <p className="muted">Тарифы с оплатой Stars пока недоступны.</p>}
+            <div className="card-list">
+              {telegramTariffs.map(tariff => (
+                <div key={tariff.id} className="list-item-vertical">
+                  <h4>{tariff.name}</h4>
+                  <p className="muted">{tariff.description}</p>
+                  <p>{tariff.durationDays} дн. · {tariff.stars} Stars</p>
+                  <PrimaryButton disabled={busy} onClick={() => void openTelegramInvoice({ tariffId: tariff.id })}>Купить за {tariff.stars} Stars</PrimaryButton>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {!isTelegramMiniApp && <div className="section">
         <Card>
           <h3>Сброс пароля</h3>
           <p className="muted">Запросите код по email, затем введите его и задайте новый пароль.</p>
@@ -1386,7 +1460,7 @@ export function App() {
             </form>
           </div>
         </Card>
-      </div>
+      </div>}
 
       {profile && (
         <div className="section card-list">
@@ -1396,9 +1470,16 @@ export function App() {
               ? renderCabinetLoadError('Не удалось обновить профиль.', ['profile'])
               : <>
                 <p><strong>{profile.displayName}</strong></p>
-                <p>{profile.email ?? 'email не указан'}</p>
+                <p>{profile.email?.endsWith('@telegram.local') ? 'Email не указан' : profile.email ?? 'email не указан'}</p>
                 <p>Реферальный код: <strong>{profile.referralCode}</strong></p>
                 <StatusBadge value={profile.status} />
+                {isTelegramMiniApp && profile.email?.endsWith('@telegram.local') && (
+                  <form className="mt-12" aria-label="Вход по email" onSubmit={(event) => void handleTelegramWebCredentials(event)}>
+                    <label><span>Email</span><input type="email" autoComplete="email" required value={telegramWebEmail} onChange={event => setTelegramWebEmail(event.target.value)} /></label>
+                    <PasswordField label="Пароль для входа по email" value={telegramWebPassword} onChange={setTelegramWebPassword} autoComplete="new-password" minLength={8} maxLength={128} required help="Минимум 8 символов." />
+                    <PrimaryButton type="submit" disabled={busy || !telegramWebEmail.trim() || telegramWebPassword.trim().length < 8}>Настроить вход по email</PrimaryButton>
+                  </form>
+                )}
               </>}
           </Card>
 
@@ -1500,7 +1581,7 @@ export function App() {
               <EmptyState
                 title="Подписок пока нет"
                 description="Купите VPN на странице тарифов — активная подписка появится здесь."
-                action={<a className="button" href={`${publicWebUrl}/tariffs`}>Перейти к тарифам</a>}
+                action={<a className="button" href={tariffsHref}>Перейти к тарифам</a>}
               />
             )}
             <div className="card-list">
@@ -1619,15 +1700,15 @@ export function App() {
                     </div>
                   )}
                   <div className="toolbar compact">
-                    {paymentAvailability.canRetry && (
+                    {paymentAvailability.canRetry && (!isTelegramMiniApp || (order.paymentProvider === 'TelegramStars' && order.currency === 'XTR')) && (
                       <PrimaryButton
-                        disabled={busy || !providerAvailability.canInitialize}
-                        title={providerAvailability.reason ?? undefined}
+                        disabled={busy || (!isTelegramMiniApp && !providerAvailability.canInitialize)}
+                        title={isTelegramMiniApp ? undefined : providerAvailability.reason ?? undefined}
                         aria-busy={busy}
                         onClick={() => void handleRetryOrderPayment(order)}
                       >Повторить оплату</PrimaryButton>
                     )}
-                    {paymentAvailability.shouldCreateNewOrder && <a className="button" href={`${publicWebUrl}/tariffs`}>Создать новый заказ</a>}
+                    {paymentAvailability.shouldCreateNewOrder && <a className="button" href={tariffsHref}>Создать новый заказ</a>}
                     <CopyButton value={exportText} label="Скопировать данные" />
                     <a className="button button-ghost" download={`order-${order.id}.json`} href={exportHref}>Скачать JSON</a>
                   </div>
@@ -1661,7 +1742,7 @@ export function App() {
                   <div><dt>Ошибка</dt><dd>{formatCabinetDateTime(payment.failedAt)}</dd></div>
                   <div><dt>Активация</dt><dd>{payment.isActivationProcessed ? 'обработана' : 'ожидает'}</dd></div>
                 </dl>
-                {payment.confirmationUrl && canOpenOrderPaymentConfirmation(ordersById.get(payment.orderId), payment.status, paymentNow) && (
+                {!isTelegramMiniApp && payment.confirmationUrl && canOpenOrderPaymentConfirmation(ordersById.get(payment.orderId), payment.status, paymentNow) && (
                   <ExternalLinkActions
                     value={payment.confirmationUrl}
                     openLabel="Открыть оплату"

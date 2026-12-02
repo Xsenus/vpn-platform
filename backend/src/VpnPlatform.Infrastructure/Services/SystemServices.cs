@@ -652,6 +652,15 @@ public class DbInitializer : IHostedService
             LocalSandboxProvider(PaymentProvider.PayPal, "paypal-local", "PayPal Sandbox", "local-paypal-client", "https://api-m.sandbox.paypal.com", now),
             new PaymentProviderAccount
             {
+                Provider = PaymentProvider.CryptoPay,
+                Mode = PaymentProviderMode.Disabled,
+                Name = "cryptopay-disabled",
+                PublicName = "Криптовалюта",
+                CreatedAt = now,
+                UpdatedAt = now
+            },
+            new PaymentProviderAccount
+            {
                 Provider = PaymentProvider.TelegramStars,
                 Mode = PaymentProviderMode.Disabled,
                 Name = "telegram-stars-bot-only",

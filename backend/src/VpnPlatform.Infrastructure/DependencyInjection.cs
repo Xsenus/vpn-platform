@@ -54,6 +54,9 @@ public static class DependencyInjection
             });
         }
 
+        services.AddHttpClient("CryptoPay", client => client.Timeout = TimeSpan.FromSeconds(15))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+
         services.AddHttpClient("X3Ui", client =>
         {
             client.Timeout = TimeSpan.FromSeconds(20);
@@ -82,6 +85,7 @@ public static class DependencyInjection
         services.AddScoped<IPaymentProvider, ProdamusPaymentProvider>();
         services.AddScoped<IPaymentProvider, StripePaymentProvider>();
         services.AddScoped<IPaymentProvider, PayPalPaymentProvider>();
+        services.AddScoped<IPaymentProvider, CryptoPayPaymentProvider>();
         services.AddScoped<IPaymentProviderFactory, PaymentProviderFactory>();
         services.AddScoped<IPaymentWebhookVerifier, YooKassaPaymentProvider>();
         services.AddScoped<IPaymentWebhookVerifier, RoboKassaPaymentProvider>();
@@ -91,6 +95,7 @@ public static class DependencyInjection
         services.AddScoped<IPaymentWebhookVerifier, ProdamusPaymentProvider>();
         services.AddScoped<IPaymentWebhookVerifier, StripePaymentProvider>();
         services.AddScoped<IPaymentWebhookVerifier, PayPalPaymentProvider>();
+        services.AddScoped<IPaymentWebhookVerifier, CryptoPayPaymentProvider>();
         services.AddScoped<IPaymentStatusMapper, YooKassaPaymentProvider>();
         services.AddScoped<IPaymentStatusMapper, RoboKassaPaymentProvider>();
         services.AddScoped<IPaymentStatusMapper, YooMoneyPaymentProvider>();
@@ -99,6 +104,7 @@ public static class DependencyInjection
         services.AddScoped<IPaymentStatusMapper, ProdamusPaymentProvider>();
         services.AddScoped<IPaymentStatusMapper, StripePaymentProvider>();
         services.AddScoped<IPaymentStatusMapper, PayPalPaymentProvider>();
+        services.AddScoped<IPaymentStatusMapper, CryptoPayPaymentProvider>();
         services.AddScoped<IPaymentWebhookProcessor, VpnPlatform.Application.Services.PaymentOrchestrator>();
 
         services.Configure<ProvisioningOptions>(configuration.GetSection("Provisioning"));

@@ -17,6 +17,14 @@ public static class TelegramMiniAppLaunch
             ? url.AbsoluteUri
             : null;
 
+    public static string? NormalizeInvoiceUrl(string? value)
+        => Uri.TryCreate(value, UriKind.Absolute, out var url)
+           && url.Scheme == Uri.UriSchemeHttps && url.Host == "t.me" && url.IsDefaultPort
+           && url.AbsolutePath.StartsWith("/$", StringComparison.Ordinal) && url.AbsolutePath.Length > 2
+           && string.IsNullOrEmpty(url.UserInfo) && string.IsNullOrEmpty(url.Fragment) && string.IsNullOrEmpty(url.Query)
+            ? url.AbsoluteUri
+            : null;
+
     public static TelegramMiniAppIdentity? Verify(string? initData, string botToken, DateTimeOffset now)
     {
         if (string.IsNullOrEmpty(initData) || initData.Length > 8192 || string.IsNullOrWhiteSpace(botToken))
