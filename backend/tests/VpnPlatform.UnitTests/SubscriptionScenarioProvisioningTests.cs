@@ -57,8 +57,12 @@ public class SubscriptionScenarioProvisioningTests
         await using var db = new ApplicationDbContext(options);
         await db.Database.EnsureCreatedAsync();
         db.VpnPanels.AddRange(
+            new VpnPanel { Name = "disabled", BaseUrl = "https://disabled.example.test", Region = "eu", Status = VpnPanelStatus.Active, HealthStatus = HealthStatus.Healthy, Capacity = 100 },
             new VpnPanel { Name = "loaded", BaseUrl = "https://loaded.example.test", Region = "eu", Status = VpnPanelStatus.Active, HealthStatus = HealthStatus.Healthy, Capacity = 100, UsedCapacity = 90 },
             new VpnPanel { Name = "selected", BaseUrl = "https://selected.example.test", Region = "eu", Status = VpnPanelStatus.Active, HealthStatus = HealthStatus.Healthy, Capacity = 100, UsedCapacity = 10 });
+        var disabledNode = Node(Guid.NewGuid(), "disabled", "eu", priority: 100, protocol: "vless");
+        disabledNode.Status = NodeStatus.Disabled;
+        db.VpnNodes.Add(disabledNode);
         await db.SaveChangesAsync();
         interceptor.Commands.Clear();
         var now = new DateTimeOffset(2034, 4, 5, 6, 7, 8, TimeSpan.Zero);
@@ -69,6 +73,7 @@ public class SubscriptionScenarioProvisioningTests
         Assert.Equal("selected", result.Name);
         Assert.Equal(now, result.CreatedAt);
         Assert.Equal(now, result.UpdatedAt);
+        Assert.Equal(2, await db.VpnNodes.CountAsync());
         Assert.Contains(interceptor.Commands, command =>
             command.Contains("FROM \"VpnPanels\"", StringComparison.OrdinalIgnoreCase)
             && command.Contains("LIMIT 1", StringComparison.OrdinalIgnoreCase));
@@ -368,10 +373,21 @@ public class SubscriptionScenarioProvisioningTests
         Assert.Equal(node.Id, access.ServerId);
     }
 
-    [Fact]
-    public async Task ActivateOrRenewFromOrderAsync_Should_Not_Use_Sandbox_Node_For_Production_Payment()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ActivateOrRenewFromOrderAsync_Should_Not_Provision_Without_An_Eligible_Production_Node(bool hasDisabledNode, bool useSqlite)
     {
-        await using var db = CreateDb();
+        await using var connection = useSqlite ? new SqliteConnection("Data Source=:memory:") : null;
+        if (connection is not null)
+        {
+            await connection.OpenAsync();
+        }
+        await using var db = connection is null
+            ? CreateDb()
+            : new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
         var now = new DateTimeOffset(2026, 5, 30, 12, 0, 0, TimeSpan.Zero);
         var provider = new TrackingVpnProvider();
         var tariffId = Guid.NewGuid();
@@ -389,6 +405,23 @@ public class SubscriptionScenarioProvisioningTests
             MaxDevices = 3
         });
         db.VpnNodes.Add(Node(Guid.NewGuid(), "sandbox-vpn-node", "sandbox", priority: 1000, protocol: "vless"));
+        if (hasDisabledNode)
+        {
+            var panel = new VpnPanel
+            {
+                Name = "production-panel",
+                BaseUrl = "https://production.example.test",
+                Region = "eu",
+                Status = VpnPanelStatus.Active,
+                HealthStatus = HealthStatus.Healthy,
+                Capacity = 100
+            };
+            var disabledNode = Node(Guid.NewGuid(), "renamed-production-node", "eu", priority: 100, protocol: "vless");
+            disabledNode.Status = NodeStatus.Disabled;
+            disabledNode.PanelBaseUrl = panel.BaseUrl;
+            db.VpnPanels.Add(panel);
+            db.VpnNodes.Add(disabledNode);
+        }
         var order = new Order { Id = Guid.NewGuid(), UserId = userId, TariffId = tariffId, Type = OrderType.NewSubscription, Channel = ChannelType.Web, PaymentProvider = PaymentProvider.YooKassa, Status = OrderStatus.PaymentReceived, Amount = 490m, Currency = "RUB", ExpiresAt = now.AddMinutes(15) };
         var payment = new PaymentAttempt { Id = Guid.NewGuid(), OrderId = order.Id, Provider = PaymentProvider.YooKassa, ProviderMode = PaymentProviderMode.Production, Status = PaymentStatus.Succeeded, Amount = 490m, Currency = "RUB", ProviderPaymentId = "live-pay-1", PaidAt = now };
         db.Orders.Add(order);
@@ -402,6 +435,7 @@ public class SubscriptionScenarioProvisioningTests
         Assert.False(result.IsSuccess);
         Assert.Contains(NodeAllocationService.NoAvailableNodeError, result.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Null(provider.LastRequest);
+        Assert.Equal(hasDisabledNode ? 2 : 1, await db.VpnNodes.CountAsync());
         Assert.Empty(await db.AccessCredentials.ToListAsync());
         Assert.Empty(await db.VpnClients.ToListAsync());
         Assert.Equal(OrderStatus.PartiallyProcessed, order.Status);
