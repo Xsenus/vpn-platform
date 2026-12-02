@@ -324,6 +324,18 @@ form :is(label, .form-field) {
 }
 form .checkbox-row { gap: 8px; min-height: 44px; }
 form :is(label, .form-field) small { font-size: 13px; }
+.password-reset-steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.password-reset-steps > form { min-width: 0; max-width: none; }
+.password-reset-steps > form + form {
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--line);
+}
+.password-reset-steps h4 { margin: 0; font-size: 16px; font-weight: 600; }
 .card form:has(.form-section) { max-width: none; }
 .toolbar-form { max-width: none; }
 .form-panel { display: grid; gap: 12px; }
@@ -860,6 +872,16 @@ form > .form-actions { gap: 12px; margin-top: 0; }
   .status-badge {
     justify-content: center;
     white-space: normal;
+  }
+}
+
+@media (max-width: 640px) {
+  .password-reset-steps { grid-template-columns: 1fr; }
+  .password-reset-steps > form + form {
+    padding-block-start: 16px;
+    padding-inline-start: 0;
+    border-block-start: 1px solid var(--line);
+    border-inline-start: 0;
   }
 }
 

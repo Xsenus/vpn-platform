@@ -4262,8 +4262,6 @@ export function App() {
       <SkipLink href="#admin-content" updateHash={false} />
       <div className="admin-shell">
         <nav className="admin-sidebar" aria-label="Разделы админ-панели">
-          <strong>Навигация</strong>
-          <ValidationModeBadge label="Проверочный режим" />
           <label className="admin-section-select">
             <span>Раздел</span>
             <select value={activeSection} onChange={(event) => goToAdminSection(event.target.value as AdminSectionId)}>
@@ -4301,12 +4299,11 @@ export function App() {
               </div>
             ))}
           </div>
-          <small className="muted">Опасные действия требуют подтверждения. Секреты сохраняются скрыто и не возвращаются из API.</small>
+          <small className="muted">Опасные действия требуют подтверждения. API не возвращает секреты.</small>
         </nav>
         <div id="admin-content" className="admin-main" tabIndex={-1}>
       <div className="page-intro">
         <div>
-          <p className="eyebrow">Администрирование</p>
           <h2 className="page-heading">{activeSectionLabel}</h2>
           <p className="muted no-margin-bottom">{activeSectionDescription}</p>
         </div>
@@ -4316,9 +4313,9 @@ export function App() {
           <PrimaryButton type="button" className="button-ghost" disabled={!previousAdminSection} onClick={() => previousAdminSection && goToAdminSection(previousAdminSection)}>Предыдущий</PrimaryButton>
           <PrimaryButton type="button" className="button-ghost" disabled={!nextAdminSection} onClick={() => nextAdminSection && goToAdminSection(nextAdminSection)}>Следующий</PrimaryButton>
           <ValidationModeBadge label="Внешние Telegram, оплаты, 3x-ui и VPS отключены" />
-          <PrimaryButton type="button" disabled={busy} aria-busy={busy} className="button-secondary" onClick={() => void loadAll(token)}>Обновить данные</PrimaryButton>
-          <PrimaryButton type="button" disabled={!refreshToken || busy} aria-busy={busy} className="button-secondary" onClick={() => void handleRefreshSession()}>Обновить сессию</PrimaryButton>
-          <PrimaryButton type="button" disabled={busy} aria-busy={busy} className="button-secondary" onClick={() => void handleLogout()}>Завершить сессию</PrimaryButton>
+          <PrimaryButton type="button" disabled={busy} aria-busy={busy} className="button-ghost" onClick={() => void loadAll(token)}>Обновить данные</PrimaryButton>
+          <PrimaryButton type="button" disabled={!refreshToken || busy} aria-busy={busy} className="button-ghost" onClick={() => void handleRefreshSession()}>Обновить сессию</PrimaryButton>
+          <PrimaryButton type="button" disabled={busy} aria-busy={busy} className="button-ghost" onClick={() => void handleLogout()}>Завершить сессию</PrimaryButton>
         </div>
       </div>
 

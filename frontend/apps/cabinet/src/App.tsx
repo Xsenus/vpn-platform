@@ -1134,19 +1134,19 @@ export function App() {
       )}
 
       <div id="user-help" className="section">
-        <Card className="cabinet-help-card">
-          <div>
-            <p className="eyebrow">Помощь</p>
-            <h3>Как пользоваться сервисом</h3>
-            <p className="muted">Основной путь: выбрать тариф, оплатить заказ, вернуться в кабинет и забрать ссылку подключения.</p>
-          </div>
-          <ol className="cabinet-help-steps">
-            <li><strong>Оплата.</strong> Выберите доступный способ оплаты и откройте ссылку платежа.</li>
-            <li><strong>VPN-доступ.</strong> Скопируйте ссылку или откройте QR-код в совместимом VPN-клиенте.</li>
-            <li><strong>Продление.</strong> Нажмите "Продлить" у активной подписки и оплатите новый заказ.</li>
-            <li><strong>Поддержка.</strong> Создайте обращение в поддержку, если платеж завис или ссылка не появилась.</li>
-          </ol>
-          <a className="button button-ghost" href={`${publicWebUrl}/help`}>Открыть полную инструкцию</a>
+        <Card>
+          <details className="cabinet-help" open={Boolean(profile)}>
+            <summary>Как пользоваться сервисом</summary>
+            <div className="cabinet-help-content">
+              <ol className="cabinet-help-steps">
+                <li><strong>Оплата.</strong> Выберите тариф и способ оплаты, затем откройте ссылку платежа.</li>
+                <li><strong>VPN-доступ.</strong> После оплаты скопируйте ссылку из кабинета или откройте QR-код в VPN-клиенте.</li>
+                <li><strong>Продление.</strong> Нажмите «Продлить» у активной подписки и оплатите новый заказ.</li>
+                <li><strong>Поддержка.</strong> Создайте обращение, если платёж завис или ссылка не появилась.</li>
+              </ol>
+              <a className="button button-ghost" href={`${publicWebUrl}/help`}>Открыть полную инструкцию</a>
+            </div>
+          </details>
         </Card>
       </div>
 
@@ -1215,7 +1215,6 @@ export function App() {
               <div className="section-header">
                 <div>
                   <h3>{authMode === 'login' ? 'Вход в личный кабинет' : 'Создать аккаунт'}</h3>
-                  <p className="muted">Введите email и пароль. Сессия сохраняется только в этом браузере и очищается при выходе.</p>
                 </div>
                 <SegmentedTabs
                   idPrefix="cabinet-auth"
@@ -1261,6 +1260,7 @@ export function App() {
                     </PrimaryButton>
                   </div>
                 </form>
+                <small className="field-help">Сессия хранится в этом браузере до выхода.</small>
               </div>
             </>
           ) : !profile ? (
@@ -1317,30 +1317,34 @@ export function App() {
       <div className="section">
         <Card>
           <h3>Сброс пароля</h3>
-          <p className="muted">Код восстановления придёт на email. В локальном режиме проверки он может быть показан сразу.</p>
-          <form aria-label="Запрос кода сброса" className="form-grid" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void handleForgotPassword() }}>
-            <label><span>Email</span><input value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} placeholder="you@example.com" type="email" autoComplete="email" required /></label>
-            {showResetRequestValidation && resetRequestErrors.length > 0 && (
-              <ul className="validation-list" aria-live="polite">
-                {resetRequestErrors.map((item) => <li key={item}>{item}</li>)}
-              </ul>
-            )}
-            <div className="form-actions">
-              <PrimaryButton type="submit" className="button-ghost" disabled={resetRequestErrors.length > 0 || busy} aria-busy={busy}>Запросить код</PrimaryButton>
-            </div>
-          </form>
-          <form aria-label="Подтверждение сброса пароля" className="form-grid mt-12" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void handleResetPassword() }}>
-            <PasswordField label="Код сброса" value={resetToken} onChange={setResetToken} placeholder="Одноразовый код" autoComplete="one-time-code" />
-            <PasswordField label="Новый пароль" value={newPassword} onChange={setNewPassword} autoComplete="new-password" minLength={8} help="Минимум 8 символов." />
-            {showResetConfirmValidation && resetConfirmErrors.length > 0 && (
-              <ul className="validation-list" aria-live="polite">
-                {resetConfirmErrors.map((item) => <li key={item}>{item}</li>)}
-              </ul>
-            )}
-            <div className="form-actions">
-              <PrimaryButton type="submit" disabled={resetConfirmErrors.length > 0 || busy} aria-busy={busy}>Сохранить пароль</PrimaryButton>
-            </div>
-          </form>
+          <p className="muted">Запросите код по email, затем введите его и задайте новый пароль.</p>
+          <div className="password-reset-steps">
+            <form aria-label="Запрос кода сброса" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void handleForgotPassword() }}>
+              <h4>Получить код</h4>
+              <label><span>Email</span><input value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} placeholder="you@example.com" type="email" autoComplete="email" required /></label>
+              {showResetRequestValidation && resetRequestErrors.length > 0 && (
+                <ul className="validation-list" aria-live="polite">
+                  {resetRequestErrors.map((item) => <li key={item}>{item}</li>)}
+                </ul>
+              )}
+              <div className="form-actions">
+                <PrimaryButton type="submit" className="button-ghost" disabled={resetRequestErrors.length > 0 || busy} aria-busy={busy}>Запросить код</PrimaryButton>
+              </div>
+            </form>
+            <form aria-label="Подтверждение сброса пароля" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void handleResetPassword() }}>
+              <h4>Подтвердить сброс</h4>
+              <PasswordField label="Код сброса" value={resetToken} onChange={setResetToken} placeholder="Одноразовый код" autoComplete="one-time-code" />
+              <PasswordField label="Новый пароль" value={newPassword} onChange={setNewPassword} autoComplete="new-password" minLength={8} help="Минимум 8 символов." />
+              {showResetConfirmValidation && resetConfirmErrors.length > 0 && (
+                <ul className="validation-list" aria-live="polite">
+                  {resetConfirmErrors.map((item) => <li key={item}>{item}</li>)}
+                </ul>
+              )}
+              <div className="form-actions">
+                <PrimaryButton type="submit" disabled={resetConfirmErrors.length > 0 || busy} aria-busy={busy}>Сохранить пароль</PrimaryButton>
+              </div>
+            </form>
+          </div>
         </Card>
       </div>
 

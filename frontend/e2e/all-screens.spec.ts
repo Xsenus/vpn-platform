@@ -1253,6 +1253,34 @@ test('cabinet auth and dashboard surfaces render without blank screens or browse
   expect(browserErrors).toEqual([])
 })
 
+test('mobile entry forms and admin payment settings start in view', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 920 })
+  await installApiMock(page)
+
+  await page.goto('/account')
+  await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('form', { name: 'Запрос кода сброса' }).getByRole('heading', { name: 'Получить код' })).toBeVisible()
+  await expect(page.getByRole('form', { name: 'Подтверждение сброса пароля' }).getByRole('heading', { name: 'Подтвердить сброс' })).toBeVisible()
+
+  await page.goto('http://127.0.0.1:5294/')
+  await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeInViewport({ ratio: 1 })
+  const fullGuide = page.getByRole('link', { name: 'Открыть полную инструкцию' })
+  const guideToggle = page.locator('summary').filter({ hasText: 'Как пользоваться сервисом' })
+  await expect(fullGuide).toBeHidden()
+  await guideToggle.press('Enter')
+  await expect(fullGuide).toBeVisible()
+  await guideToggle.press('Enter')
+  await expect(fullGuide).toBeHidden()
+
+  await page.goto('http://127.0.0.1:5295/#payments')
+  await page.locator('input[type="email"]').fill('admin@example.test')
+  await page.locator('input[type="password"]').fill('Password123!')
+  await page.locator('form button[type="submit"]').click()
+  await expect(page.locator('#payments')).toBeVisible()
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+  await expect(page.getByRole('heading', { name: 'Способы оплаты', exact: true })).toBeInViewport({ ratio: 1 })
+})
+
 test('every admin section renders without blank screens or browser errors', async ({ page }, testInfo) => {
   test.setTimeout(120_000)
   const browserErrors = collectBrowserErrors(page)
@@ -1451,6 +1479,7 @@ test('admin controls do not overlap at dense layout boundaries', async ({ page }
     { section: 'vpn', width: 521 },
     { section: 'referrals', width: 1280 },
     { section: 'releases', width: 1280 },
+    { section: 'payments', width: 305 },
     { section: 'payments', width: 1280 }
   ] as const
   for (const boundaryCase of boundaryCases) {

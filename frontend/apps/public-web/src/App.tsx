@@ -1007,12 +1007,14 @@ function AccountPage({
 
   return (
     <PageShell title="Аккаунт">
-      <h2 className="sr-only">Состояние аккаунта</h2>
-      <div className="grid">
-        <StatTile label="Авторизация" value={profile ? 'подключен' : token ? (sessionHydrationBusy ? 'проверяется' : 'требует проверки') : 'не выполнена'} />
-        <StatTile label="Покупка" value={pendingCheckoutOrderAvailability?.statusLabel ?? pendingCheckoutSessionAvailability?.statusLabel ?? (pendingCheckout ? 'ожидает привязки' : lastCheckoutOrderAvailability?.statusLabel ?? (lastCheckout ? 'есть заказ' : 'пока пусто'))} />
-        <StatTile label="Рефералы" value={profile?.referralCode ?? 'будет после входа'} />
-      </div>
+      <h2 className="sr-only">{token ? 'Состояние аккаунта' : 'Доступ к аккаунту'}</h2>
+      {token && (
+        <div className="grid">
+          <StatTile label="Авторизация" value={profile ? 'подключен' : sessionHydrationBusy ? 'проверяется' : 'требует проверки'} />
+          <StatTile label="Покупка" value={pendingCheckoutOrderAvailability?.statusLabel ?? pendingCheckoutSessionAvailability?.statusLabel ?? (pendingCheckout ? 'ожидает привязки' : lastCheckoutOrderAvailability?.statusLabel ?? (lastCheckout ? 'есть заказ' : 'пока пусто'))} />
+          <StatTile label="Рефералы" value={profile?.referralCode ?? 'будет после входа'} />
+        </div>
+      )}
 
       {sessionError && <div className="section"><ErrorBlock message={sessionError} /></div>}
 
@@ -1188,30 +1190,34 @@ function AccountPage({
           </Card>
           <Card>
             <h3>Сброс пароля</h3>
-            <p className="muted">Код восстановления придёт на email. В локальном режиме проверки он может быть показан сразу.</p>
-            <form aria-label="Запрос кода сброса" className="form-grid" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void handleForgotPassword() }}>
-              <label><span>Email</span><input value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} placeholder="you@example.com" type="email" autoComplete="email" required /></label>
-              {showResetRequestValidation && resetRequestErrors.length > 0 && (
-                <ul className="validation-list" aria-live="polite">
-                  {resetRequestErrors.map((item) => <li key={item}>{item}</li>)}
-                </ul>
-              )}
-              <div className="form-actions">
-                <PrimaryButton type="submit" className="button-ghost" disabled={resetRequestErrors.length > 0 || busy} aria-busy={busy}>Запросить код</PrimaryButton>
-              </div>
-            </form>
-            <form aria-label="Подтверждение сброса пароля" className="form-grid mt-12" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void handleResetPassword() }}>
-              <PasswordField label="Код сброса" value={resetToken} onChange={setResetToken} placeholder="Одноразовый код" autoComplete="one-time-code" />
-              <PasswordField label="Новый пароль" value={newPassword} onChange={setNewPassword} autoComplete="new-password" minLength={8} help="Минимум 8 символов." />
-              {showResetConfirmValidation && resetConfirmErrors.length > 0 && (
-                <ul className="validation-list" aria-live="polite">
-                  {resetConfirmErrors.map((item) => <li key={item}>{item}</li>)}
-                </ul>
-              )}
-              <div className="form-actions">
-                <PrimaryButton type="submit" disabled={resetConfirmErrors.length > 0 || busy} aria-busy={busy}>Изменить пароль</PrimaryButton>
-              </div>
-            </form>
+            <p className="muted">Запросите код по email, затем введите его и задайте новый пароль.</p>
+            <div className="password-reset-steps">
+              <form aria-label="Запрос кода сброса" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void handleForgotPassword() }}>
+                <h4>Получить код</h4>
+                <label><span>Email</span><input value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} placeholder="you@example.com" type="email" autoComplete="email" required /></label>
+                {showResetRequestValidation && resetRequestErrors.length > 0 && (
+                  <ul className="validation-list" aria-live="polite">
+                    {resetRequestErrors.map((item) => <li key={item}>{item}</li>)}
+                  </ul>
+                )}
+                <div className="form-actions">
+                  <PrimaryButton type="submit" className="button-ghost" disabled={resetRequestErrors.length > 0 || busy} aria-busy={busy}>Запросить код</PrimaryButton>
+                </div>
+              </form>
+              <form aria-label="Подтверждение сброса пароля" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void handleResetPassword() }}>
+                <h4>Подтвердить сброс</h4>
+                <PasswordField label="Код сброса" value={resetToken} onChange={setResetToken} placeholder="Одноразовый код" autoComplete="one-time-code" />
+                <PasswordField label="Новый пароль" value={newPassword} onChange={setNewPassword} autoComplete="new-password" minLength={8} help="Минимум 8 символов." />
+                {showResetConfirmValidation && resetConfirmErrors.length > 0 && (
+                  <ul className="validation-list" aria-live="polite">
+                    {resetConfirmErrors.map((item) => <li key={item}>{item}</li>)}
+                  </ul>
+                )}
+                <div className="form-actions">
+                  <PrimaryButton type="submit" disabled={resetConfirmErrors.length > 0 || busy} aria-busy={busy}>Изменить пароль</PrimaryButton>
+                </div>
+              </form>
+            </div>
           </Card>
         </div>
       )}
