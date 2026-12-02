@@ -1249,7 +1249,7 @@ export function App() {
                     <input value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="you@example.com" type="email" autoComplete="email" required />
                     <small>На этот email будут привязаны покупки и продления.</small>
                   </label>
-                  <PasswordField label="Пароль" value={authPassword} onChange={setAuthPassword} placeholder="Минимум 8 символов" autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} minLength={8} required help="Сессия хранится только в этом браузере." />
+                  <PasswordField label="Пароль" value={authPassword} onChange={setAuthPassword} autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} minLength={8} required help="Минимум 8 символов." />
                   {showAuthValidation && (
                     <ul className="validation-list" aria-live="polite">
                       {authValidationErrors.map((item) => <li key={item}>{item}</li>)}
@@ -1331,7 +1331,7 @@ export function App() {
           </form>
           <form aria-label="Подтверждение сброса пароля" className="form-grid mt-12" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void handleResetPassword() }}>
             <PasswordField label="Код сброса" value={resetToken} onChange={setResetToken} placeholder="Одноразовый код" autoComplete="one-time-code" />
-            <PasswordField label="Новый пароль" value={newPassword} onChange={setNewPassword} placeholder="Новый пароль" autoComplete="new-password" minLength={8} />
+            <PasswordField label="Новый пароль" value={newPassword} onChange={setNewPassword} autoComplete="new-password" minLength={8} help="Минимум 8 символов." />
             {showResetConfirmValidation && resetConfirmErrors.length > 0 && (
               <ul className="validation-list" aria-live="polite">
                 {resetConfirmErrors.map((item) => <li key={item}>{item}</li>)}

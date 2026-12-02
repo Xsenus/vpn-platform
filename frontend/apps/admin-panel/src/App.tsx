@@ -4703,8 +4703,8 @@ export function App() {
               <legend>Основные параметры</legend>
               <div className="provider-setup-note">
                 <strong>{providerFormSetup.title}</strong>
-                <span>{providerFormSetup.summary}</span>
                 <StatusBadge value={providerFormSetup.channel === 'web' ? 'Оплата на сайте' : 'Только Telegram'} />
+                <p>{providerFormSetup.summary}</p>
               </div>
               <div className="form-grid">
                 <label><span>Платежная система</span><select value={providerForm.provider} onChange={(e) => selectProviderForForm(e.target.value as PaymentProvider)}>{paymentProviderOptions.map((item) => <option key={item} value={item}>{providerSetup(item).title}</option>)}</select></label>

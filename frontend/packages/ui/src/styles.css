@@ -276,6 +276,21 @@ input:user-invalid, textarea:user-invalid, select:user-invalid {
   border-color: #fca5a5;
   box-shadow: 0 0 0 3px rgba(252, 165, 165, 0.18);
 }
+form :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 24px;
+  padding-block: 9px;
+}
+form :is(input:not([type="checkbox"], [type="radio"]), select) { min-height: 44px; }
+form :is(input, textarea)::placeholder { color: var(--muted); }
+form :is(input, select, textarea):user-invalid {
+  border-color: var(--danger);
+  box-shadow: none;
+}
+form :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--primary);
+}
 .password-field-row {
   position: relative;
   display: grid;
@@ -300,7 +315,15 @@ input:user-invalid, textarea:user-invalid, select:user-invalid {
 label, .form-field { display: grid; gap: 7px; color: var(--text); font-weight: 650; }
 .form-field > label { display: block; }
 label small, .form-field small, .muted { color: var(--muted); font-weight: 400; }
-form { display: grid; gap: 12px; max-width: 560px; }
+form { display: grid; gap: 16px; max-width: 560px; }
+form :is(label, .form-field) {
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+form .checkbox-row { gap: 8px; min-height: 44px; }
+form :is(label, .form-field) small { font-size: 13px; }
 .card form:has(.form-section) { max-width: none; }
 .toolbar-form { max-width: none; }
 .form-panel { display: grid; gap: 12px; }
@@ -309,22 +332,21 @@ form { display: grid; gap: 12px; max-width: 560px; }
   gap: 12px;
   min-width: 0;
   margin: 0;
-  padding: 14px;
+  padding: 12px 16px 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface-soft);
 }
 .form-section legend {
-  padding: 0 6px;
-  margin-left: -6px;
+  padding-inline: 8px;
+  margin-inline-start: -8px;
   color: var(--text);
-  font-size: 13px;
-  font-weight: 800;
+  font-size: 14px;
+  font-weight: 600;
 }
-.form-section .form-grid { margin-top: 2px; }
 .form-footer {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
@@ -398,6 +420,35 @@ form { display: grid; gap: 12px; max-width: 560px; }
   color: var(--primary-strong);
   border-color: var(--primary);
   box-shadow: 0 6px 14px rgba(15, 23, 42, 0.08);
+}
+form .button:not(.password-toggle) {
+  min-height: 44px;
+  font-weight: 600;
+}
+form .button:hover:not(:disabled) {
+  box-shadow: none;
+  transform: none;
+}
+form .button:focus-visible {
+  outline: 2px solid var(--primary);
+  box-shadow: none;
+}
+form .button:disabled {
+  border-color: var(--line);
+  background: var(--surface-soft);
+  color: var(--muted);
+  opacity: 1;
+}
+form .password-toggle {
+  min-height: 32px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--primary-strong);
+  font-weight: 600;
+}
+form .password-toggle:hover:not(:disabled) {
+  background: var(--surface-soft);
+  transform: translateY(-50%);
 }
 .toolbar {
   display: grid;
@@ -498,6 +549,7 @@ form { display: grid; gap: 12px; max-width: 560px; }
   margin-top: 12px;
 }
 .form-actions .button { min-width: 160px; }
+form > .form-actions { gap: 12px; margin-top: 0; }
 .copy-row {
   display: flex;
   gap: 12px;

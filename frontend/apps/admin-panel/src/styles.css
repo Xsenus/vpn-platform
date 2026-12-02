@@ -290,20 +290,25 @@
 
 .provider-setup-note {
   display: grid;
-  grid-template-columns: minmax(160px, 0.32fr) minmax(0, 1fr) auto;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
   align-items: center;
-  margin: 10px 0 14px;
   padding: 12px;
-  border: 1px solid rgba(203, 213, 225, 0.95);
-  border-radius: 8px;
-  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
 }
 
-.provider-setup-note span {
+.provider-setup-note strong {
+  overflow-wrap: anywhere;
+}
+
+.provider-setup-note p {
+  grid-column: 1 / -1;
+  margin: 0;
   color: var(--muted);
   font-size: 14px;
-  line-height: 1.45;
+  line-height: 20px;
 }
 
 .provider-extra-settings {
@@ -514,16 +519,6 @@
     top: 70px;
   }
 
-  .provider-setup-note {
-    grid-template-columns: minmax(150px, 0.34fr) minmax(0, 1fr);
-  }
-
-  .provider-setup-note > .button,
-  .provider-setup-note > .confirm-action {
-    grid-column: 1 / -1;
-    width: 100%;
-  }
-
   .release-item-editor {
     grid-template-columns: 120px 88px minmax(0, 1fr);
   }
@@ -537,7 +532,6 @@
 
   .admin-login-shell,
   .admin-shell,
-  .provider-setup-note,
   .release-item-editor {
     grid-template-columns: 1fr;
   }
@@ -604,10 +598,6 @@
   }
 
   .release-item-editor {
-    grid-template-columns: 1fr;
-  }
-
-  .provider-setup-note {
     grid-template-columns: 1fr;
   }
 

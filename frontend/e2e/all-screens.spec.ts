@@ -1450,13 +1450,20 @@ test('admin controls do not overlap at dense layout boundaries', async ({ page }
   const boundaryCases = [
     { section: 'vpn', width: 521 },
     { section: 'referrals', width: 1280 },
-    { section: 'releases', width: 1280 }
+    { section: 'releases', width: 1280 },
+    { section: 'payments', width: 1280 }
   ] as const
   for (const boundaryCase of boundaryCases) {
     await page.setViewportSize({ width: boundaryCase.width, height: 900 })
     await page.goto(`http://127.0.0.1:5295/#${boundaryCase.section}`)
     await expectResponsiveLayout(page, `admin ${boundaryCase.section} at ${boundaryCase.width}px regression boundary`)
   }
+
+  const providerSummaryWidthRatio = await page.getByText(/^Карты, СБП и кошельки через редирект YooKassa/).evaluate((summary) => {
+    const note = summary.closest('.provider-setup-note')!
+    return summary.getBoundingClientRect().width / note.getBoundingClientRect().width
+  })
+  expect(providerSummaryWidthRatio, 'provider summary should use the width of its card').toBeGreaterThan(0.85)
 
   expect(browserErrors).toEqual([])
 })

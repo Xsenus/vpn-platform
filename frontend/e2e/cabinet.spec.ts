@@ -1509,9 +1509,9 @@ test('cabinet keeps the selected support thread when an older request finishes l
 
   await expect(page.getByRole('button', { name: /Первая переписка/ })).toBeVisible()
   await expect.poll(() => api.getRequestCount('/api/me/support/conversations/support-first/messages')).toBe(1)
-  await page.getByLabel('Ответ').fill('Черновик первой переписки')
+  await page.getByRole('textbox', { name: 'Ответ', exact: true }).fill('Черновик первой переписки')
   await page.getByRole('button', { name: /Вторая переписка/ }).click()
-  await expect(page.getByLabel('Ответ')).toHaveValue('')
+  await expect(page.getByRole('textbox', { name: 'Ответ', exact: true })).toHaveValue('')
   await expect(page.getByText('Ответ второй переписки', { exact: true })).toBeVisible()
 
   api.releaseSupportMessages()
@@ -1532,7 +1532,7 @@ test('cabinet logout invalidates delayed support data and clears private drafts'
   await page.getByLabel('Связанный заказ').selectOption(paidOrder.id)
   await page.getByLabel('Связанная подписка').selectOption(subscription.id)
   await page.getByLabel('Сообщение').fill('Приватный текст старого пользователя')
-  await page.getByLabel('Ответ').fill('Приватный ответ старого пользователя')
+  await page.getByRole('textbox', { name: 'Ответ', exact: true }).fill('Приватный ответ старого пользователя')
 
   api.delaySupportMessages('support-second')
   await page.getByRole('button', { name: /Вторая переписка/ }).click()
@@ -1552,7 +1552,7 @@ test('cabinet logout invalidates delayed support data and clears private drafts'
   await expect(page.getByLabel('Связанный заказ')).toHaveValue('')
   await expect(page.getByLabel('Связанная подписка')).toHaveValue('')
   await expect(page.getByLabel('Сообщение')).toHaveValue('')
-  await expect(page.getByLabel('Ответ')).toHaveValue('')
+  await expect(page.getByRole('textbox', { name: 'Ответ', exact: true })).toHaveValue('')
 })
 
 test('cabinet shows support creation errors next to the saved draft and prevents duplicate requests', async ({ page }) => {
@@ -1990,7 +1990,7 @@ test('cabinet covers register, login, payments, subscription access and support'
   await expect(page.getByRole('button', { name: /Не вижу продление/ })).toBeVisible()
   await expect(page.getByText('Оплата создана, хочу проверить статус подписки и доступ.')).toBeVisible()
 
-  await page.getByLabel('Ответ').fill('Дополняю обращение из E2E.')
+  await page.getByRole('textbox', { name: 'Ответ', exact: true }).fill('Дополняю обращение из E2E.')
   await page.getByRole('button', { name: 'Отправить' }).click()
   await expect(page.getByText('Сообщение отправлено в поддержку.')).toBeVisible()
   await expect(page.getByText('Дополняю обращение из E2E.')).toBeVisible()
