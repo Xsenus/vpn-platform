@@ -197,6 +197,86 @@ public class PaymentWebhookProcessingTests
         Assert.Contains("Купить VPN", notification.PayloadJson, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_Late_Failure_For_An_Older_Attempt_Should_Not_Stop_The_Current_Checkout_On_Sqlite(bool paidBeforeLateCancellation)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = CreateSqliteDbContext(connection);
+        await db.Database.EnsureCreatedAsync();
+        var clock = new FixedClock(new DateTimeOffset(2026, 4, 29, 8, 0, 0, TimeSpan.Zero));
+        var order = await SeedOrderGraphAsync(db, clock.UtcNow);
+        db.TelegramAccounts.Add(new TelegramAccount
+        {
+            TelegramUserId = 700701,
+            UserId = order.UserId,
+            Username = "retry-buyer",
+            LinkedAt = clock.UtcNow
+        });
+        await db.SaveChangesAsync();
+        var orchestrator = CreateOrchestrator(db, clock);
+        var command = new PaymentInitCommand(order.Id, PaymentProvider.YooKassa, "https://example.test/success");
+        var headers = new Dictionary<string, string> { ["X-YooKassa-Sandbox-Webhook"] = "true" };
+        string Webhook(string paymentId, string eventName, bool paid) => $$"""
+        {
+          "type":"notification",
+          "event":"{{eventName}}",
+          "object":{
+            "id":"{{paymentId}}",
+            "status":"{{(paid ? "succeeded" : "canceled")}}",
+            "paid":{{(paid ? "true" : "false")}},
+            "amount":{"value":"490.00","currency":"RUB"}
+          }
+        }
+        """;
+
+        var firstCheckout = await orchestrator.InitPaymentAsync(command);
+        Assert.True(firstCheckout.IsSuccess, firstCheckout.Error);
+        var firstPaymentId = firstCheckout.Value!.PaymentId;
+        var cancellation = await orchestrator.ProcessAsync(
+            PaymentProvider.YooKassa, Webhook(firstPaymentId, "payment.canceled", false), headers, CancellationToken.None);
+        Assert.True(cancellation.IsSuccess, cancellation.Error);
+
+        var retry = await orchestrator.InitPaymentAsync(command);
+        Assert.True(retry.IsSuccess, retry.Error);
+        var retryPaymentId = retry.Value!.PaymentId;
+        Assert.NotEqual(firstPaymentId, retryPaymentId);
+
+        if (paidBeforeLateCancellation)
+        {
+            (await db.Tariffs.SingleAsync()).ProvisioningScenario = "unavailable-scenario";
+            await db.SaveChangesAsync();
+            var incompleteActivation = await orchestrator.ProcessAsync(
+                PaymentProvider.YooKassa, Webhook(retryPaymentId, "payment.succeeded", true), headers, CancellationToken.None);
+            Assert.False(incompleteActivation.IsSuccess);
+            Assert.True(incompleteActivation.IsRetryable);
+            Assert.Equal(OrderStatus.PartiallyProcessed, (await db.Orders.AsNoTracking().SingleAsync()).Status);
+        }
+
+        var lateCancellation = await orchestrator.ProcessAsync(
+            PaymentProvider.YooKassa, Webhook(firstPaymentId, "payment.cancelled", false), headers, CancellationToken.None);
+        Assert.True(lateCancellation.IsSuccess, lateCancellation.Error);
+        Assert.Equal(1, await db.TelegramBotNotifications.CountAsync(x => x.Type == "payment_failed"));
+        if (paidBeforeLateCancellation)
+        {
+            var paidOrder = await db.Orders.AsNoTracking().SingleAsync();
+            Assert.Equal(OrderStatus.PartiallyProcessed, paidOrder.Status);
+            Assert.NotNull(paidOrder.PaidAt);
+            return;
+        }
+
+        Assert.Equal(OrderStatus.PendingPayment, (await db.Orders.AsNoTracking().SingleAsync()).Status);
+
+        var success = await orchestrator.ProcessAsync(
+            PaymentProvider.YooKassa, Webhook(retryPaymentId, "payment.succeeded", true), headers, CancellationToken.None);
+        Assert.True(success.IsSuccess, success.Error);
+        Assert.Equal(OrderStatus.Completed, (await db.Orders.AsNoTracking().SingleAsync()).Status);
+        Assert.Single(await db.Subscriptions.ToListAsync());
+        Assert.Single(await db.AccessCredentials.ToListAsync());
+    }
+
 
 
     [Fact]

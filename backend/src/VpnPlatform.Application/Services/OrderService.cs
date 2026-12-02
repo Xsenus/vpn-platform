@@ -208,16 +208,10 @@ public class OrderService
 
         if (promo is not null)
         {
-            var claimResult = await ClaimPromoAsync(promo, cancellationToken);
-            if (!claimResult.IsSuccess)
+            var reservation = await ReservePromoUsageAsync(promo, command.UserId, cancellationToken);
+            if (!reservation.IsSuccess)
             {
-                return Result<OrderDto>.Failure(claimResult.Error!, claimResult.IsRetryable);
-            }
-
-            var limitError = await ValidatePromoLimitsAsync(promo, command.UserId, cancellationToken);
-            if (limitError is not null)
-            {
-                return Result<OrderDto>.Failure(limitError);
+                return Result<OrderDto>.Failure(reservation.Error!, reservation.IsRetryable);
             }
         }
 
@@ -282,6 +276,33 @@ public class OrderService
         }
 
         return Result<OrderDto>.Success(MapToDto(order));
+    }
+
+    internal async Task<Result<bool>> ReservePromoForOrderRetryAsync(Order order, CancellationToken cancellationToken)
+    {
+        var promo = await _db.PromoCodes.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == order.PromoCodeId, cancellationToken);
+        if (promo is null)
+        {
+            return Result<bool>.Failure("Promo code not found.");
+        }
+
+        var validation = ValidatePromoEligibility(promo, order.TariffId, order.Channel);
+        return validation.IsSuccess
+            ? await ReservePromoUsageAsync(promo, order.UserId, cancellationToken)
+            : Result<bool>.Failure(validation.Error!);
+    }
+
+    private async Task<Result<bool>> ReservePromoUsageAsync(PromoCode promo, Guid userId, CancellationToken cancellationToken)
+    {
+        var claim = await ClaimPromoAsync(promo, cancellationToken);
+        if (!claim.IsSuccess)
+        {
+            return claim;
+        }
+
+        var limitError = await ValidatePromoLimitsAsync(promo, userId, cancellationToken);
+        return limitError is null ? Result<bool>.Success(true) : Result<bool>.Failure(limitError);
     }
 
     private async Task<Result<bool>> ClaimPromoAsync(PromoCode promo, CancellationToken cancellationToken)
@@ -396,6 +417,11 @@ public class OrderService
             return Result<PromoResolution>.Failure("Promo code not found.");
         }
 
+        return ValidatePromoEligibility(promo, tariffId, channel);
+    }
+
+    private Result<PromoResolution> ValidatePromoEligibility(PromoCode promo, Guid tariffId, ChannelType channel)
+    {
         var now = _clock.UtcNow;
         if (!promo.IsActive)
         {
