@@ -93,6 +93,232 @@ public class PaymentInitializationResilienceTests
     }
 
     [Theory]
+    [InlineData(PaymentStatus.Failed)]
+    [InlineData(PaymentStatus.Cancelled)]
+    public async Task Retry_Should_Create_A_New_Checkout_After_A_Terminal_Attempt(PaymentStatus terminalStatus)
+    {
+        await using var fixture = await PaymentFixture.CreateAsync();
+        var firstProvider = new TrackingPaymentProvider(redirectUrl: "https://provider.example.test/first");
+        var first = await fixture.CreateOrchestrator(firstProvider).InitPaymentAsync(fixture.Command);
+        Assert.True(first.IsSuccess, first.Error);
+        var oldPayment = await fixture.Db.Payments.SingleAsync();
+        oldPayment.Status = terminalStatus;
+        var order = await fixture.Db.Orders.SingleAsync(x => x.Id == fixture.OrderId);
+        order.Status = OrderStatus.Failed;
+        await fixture.Db.SaveChangesAsync();
+
+        var newProvider = new TrackingPaymentProvider(redirectUrl: "https://provider.example.test/retry");
+        await using var retryDb = fixture.CreateVerificationContext();
+        var orchestrator = fixture.CreateOrchestrator(newProvider, retryDb);
+        var retry = await orchestrator.InitPaymentAsync(fixture.Command);
+        var duplicate = await orchestrator.InitPaymentAsync(fixture.Command);
+
+        Assert.True(retry.IsSuccess, retry.Error);
+        Assert.True(duplicate.IsSuccess, duplicate.Error);
+        Assert.Equal(newProvider.PaymentId, retry.Value!.PaymentId);
+        Assert.Equal(newProvider.RedirectUrl, retry.Value.RedirectUrl);
+        Assert.Equal(retry.Value, duplicate.Value);
+        Assert.Equal(1, newProvider.InitCalls);
+
+        await using var verificationDb = fixture.CreateVerificationContext();
+        var newPayment = await verificationDb.Payments.SingleAsync(x => x.Id != oldPayment.Id);
+        Assert.NotEqual(oldPayment.IdempotencyKey, newPayment.IdempotencyKey);
+        Assert.Equal(terminalStatus, (await verificationDb.Payments.FindAsync(oldPayment.Id))!.Status);
+        Assert.Equal(PaymentStatus.Pending, newPayment.Status);
+        Assert.Equal(newProvider.PaymentId, newPayment.ProviderPaymentId);
+        Assert.Equal(OrderStatus.PendingPayment, (await verificationDb.Orders.FindAsync(order.Id))!.Status);
+    }
+
+    [Theory]
+    [InlineData(PaymentStatus.Pending, false)]
+    [InlineData(PaymentStatus.Pending, true)]
+    [InlineData(PaymentStatus.Cancelled, false)]
+    [InlineData(PaymentStatus.Cancelled, true)]
+    public async Task Switching_Default_Account_Should_Only_Allow_A_New_Checkout_After_An_Attempt_Ends(
+        PaymentStatus oldStatus, bool legacyPayment)
+    {
+        await using var fixture = await PaymentFixture.CreateAsync();
+        var firstProvider = new TrackingPaymentProvider();
+        var init = await fixture.CreateOrchestrator(firstProvider).InitPaymentAsync(fixture.Command);
+        Assert.True(init.IsSuccess, init.Error);
+        var firstPayment = await fixture.Db.Payments.SingleAsync();
+        firstPayment.Status = oldStatus;
+        if (legacyPayment)
+        {
+            firstPayment.PaymentProviderAccountId = null;
+        }
+        if (oldStatus == PaymentStatus.Cancelled)
+        {
+            (await fixture.Db.Orders.SingleAsync()).Status = OrderStatus.Failed;
+        }
+        var oldAccount = await fixture.Db.PaymentProviderAccounts.SingleAsync();
+        oldAccount.IsDefault = false;
+        await fixture.Db.SaveChangesAsync();
+        await fixture.AddCheckoutAccountAsync(PaymentProvider.YooKassa);
+        var newAccount = await fixture.Db.PaymentProviderAccounts.SingleAsync(x => x.IsDefault);
+
+        var nextProvider = new TrackingPaymentProvider();
+        var retry = await fixture.CreateOrchestrator(nextProvider).InitPaymentAsync(fixture.Command);
+
+        if (oldStatus == PaymentStatus.Pending)
+        {
+            Assert.False(retry.IsSuccess);
+            Assert.Contains("reconciled", retry.Error);
+            Assert.Equal(0, nextProvider.InitCalls);
+            Assert.Single(await fixture.Db.Payments.ToListAsync());
+            return;
+        }
+
+        Assert.True(retry.IsSuccess, retry.Error);
+        Assert.Equal(nextProvider.PaymentId, retry.Value!.PaymentId);
+        Assert.Equal(1, nextProvider.InitCalls);
+        var nextPayment = await fixture.Db.Payments.SingleAsync(x => x.Id != firstPayment.Id);
+        Assert.Equal(newAccount.Id, nextPayment.PaymentProviderAccountId);
+        Assert.Equal(nextProvider.PaymentId, nextPayment.ProviderPaymentId);
+    }
+
+    [Fact]
+    public async Task Retry_Should_Not_Start_Another_Checkout_While_An_Attempt_Is_Unresolved()
+    {
+        await using var fixture = await PaymentFixture.CreateAsync();
+        var provider = new TrackingPaymentProvider();
+        var orchestrator = fixture.CreateOrchestrator(provider);
+        var first = await orchestrator.InitPaymentAsync(fixture.Command);
+        Assert.True(first.IsSuccess, first.Error);
+
+        (await fixture.Db.Payments.SingleAsync()).Status = PaymentStatus.Unknown;
+        await fixture.Db.SaveChangesAsync();
+
+        var retry = await orchestrator.InitPaymentAsync(fixture.Command);
+
+        Assert.False(retry.IsSuccess);
+        Assert.Contains("reconciled", retry.Error);
+        Assert.Equal(1, provider.InitCalls);
+        Assert.Equal(PaymentStatus.Unknown, (await fixture.Db.Payments.SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task Retry_Should_Roll_Back_When_Another_Order_Already_Holds_The_Pending_Intent()
+    {
+        await using var fixture = await PaymentFixture.CreateAsync();
+        var provider = new TrackingPaymentProvider();
+        var first = await fixture.CreateOrchestrator(provider).InitPaymentAsync(fixture.Command);
+        Assert.True(first.IsSuccess, first.Error);
+        var oldOrder = await fixture.Db.Orders.SingleAsync();
+        oldOrder.Status = OrderStatus.Failed;
+        oldOrder.PendingIntentKey = "retry-intent";
+        (await fixture.Db.Payments.SingleAsync()).Status = PaymentStatus.Cancelled;
+        await fixture.Db.SaveChangesAsync();
+        fixture.Db.Orders.Add(new Order
+        {
+            UserId = oldOrder.UserId,
+            TariffId = oldOrder.TariffId,
+            Amount = oldOrder.Amount,
+            Currency = oldOrder.Currency,
+            Status = OrderStatus.PendingPayment,
+            ExpiresAt = oldOrder.ExpiresAt,
+            PendingIntentKey = oldOrder.PendingIntentKey
+        });
+        await fixture.Db.SaveChangesAsync();
+
+        await using var retryDb = fixture.CreateVerificationContext();
+        var retry = await fixture.CreateOrchestrator(provider, retryDb).InitPaymentAsync(fixture.Command);
+        Assert.False(retry.IsSuccess);
+        Assert.Contains("provider was not called", retry.Error);
+        Assert.Equal(1, provider.InitCalls);
+        Assert.Equal(0, await retryDb.SaveChangesAsync());
+
+        await using var verificationDb = fixture.CreateVerificationContext();
+        Assert.Equal(OrderStatus.Failed, (await verificationDb.Orders.FindAsync(oldOrder.Id))!.Status);
+        Assert.Single(await verificationDb.Payments.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Retry_Reservation_Save_Failure_Should_Restore_Failed_Order()
+    {
+        await using var fixture = await PaymentFixture.CreateAsync();
+        var provider = new TrackingPaymentProvider();
+        var orchestrator = fixture.CreateOrchestrator(provider);
+        var first = await orchestrator.InitPaymentAsync(fixture.Command);
+        Assert.True(first.IsSuccess, first.Error);
+        var order = await fixture.Db.Orders.SingleAsync();
+        order.Status = OrderStatus.Failed;
+        (await fixture.Db.Payments.SingleAsync()).Status = PaymentStatus.Cancelled;
+        await fixture.Db.SaveChangesAsync();
+        fixture.Db.FailNextSaveCount = 1;
+
+        var retry = await orchestrator.InitPaymentAsync(fixture.Command);
+
+        Assert.False(retry.IsSuccess);
+        Assert.Contains("provider was not called", retry.Error);
+        Assert.Equal(1, provider.InitCalls);
+        Assert.Equal(OrderStatus.Failed, order.Status);
+        Assert.Equal(0, await fixture.Db.SaveChangesAsync());
+        await using var verificationDb = fixture.CreateVerificationContext();
+        Assert.Equal(OrderStatus.Failed, (await verificationDb.Orders.FindAsync(order.Id))!.Status);
+        Assert.Single(await verificationDb.Payments.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Retry_Should_Recheck_Promo_Quota_Without_Repricing(bool globalLimit)
+    {
+        await using var fixture = await PaymentFixture.CreateAsync();
+        var promo = new PromoCode
+        {
+            Code = "RETRY-PROMO",
+            DiscountValue = 25m,
+            MaxRedemptions = globalLimit ? 1 : null,
+            MaxPerUser = globalLimit ? null : 1
+        };
+        var order = await fixture.Db.Orders.SingleAsync();
+        order.PromoCodeId = promo.Id;
+        order.Amount = 75m;
+        fixture.Db.PromoCodes.Add(promo);
+        await fixture.Db.SaveChangesAsync();
+        var first = await fixture.CreateOrchestrator(new TrackingPaymentProvider()).InitPaymentAsync(fixture.Command);
+        Assert.True(first.IsSuccess, first.Error);
+
+        order.Status = OrderStatus.Failed;
+        (await fixture.Db.Payments.SingleAsync()).Status = PaymentStatus.Cancelled;
+        var competitor = new Order
+        {
+            UserId = order.UserId,
+            TariffId = order.TariffId,
+            PromoCodeId = promo.Id,
+            Amount = order.Amount,
+            Currency = order.Currency,
+            Status = OrderStatus.PendingPayment,
+            ExpiresAt = order.ExpiresAt
+        };
+        fixture.Db.Orders.Add(competitor);
+        await fixture.Db.SaveChangesAsync();
+        var retryProvider = new TrackingPaymentProvider();
+        var orchestrator = fixture.CreateOrchestrator(retryProvider);
+
+        var quotaTaken = await orchestrator.InitPaymentAsync(fixture.Command);
+
+        Assert.False(quotaTaken.IsSuccess);
+        Assert.Contains("limit", quotaTaken.Error);
+        Assert.Equal(0, retryProvider.InitCalls);
+        Assert.Equal(OrderStatus.Failed, order.Status);
+        Assert.Single(await fixture.Db.Payments.ToListAsync());
+
+        competitor.Status = OrderStatus.Cancelled;
+        promo.DiscountValue = 40m;
+        await fixture.Db.SaveChangesAsync();
+        var retry = await orchestrator.InitPaymentAsync(fixture.Command);
+
+        Assert.True(retry.IsSuccess, retry.Error);
+        Assert.Equal(1, retryProvider.InitCalls);
+        await using var verificationDb = fixture.CreateVerificationContext();
+        var succeededReservation = await verificationDb.Payments.SingleAsync(x => x.ProviderPaymentId == retryProvider.PaymentId);
+        Assert.Equal(75m, succeededReservation.Amount);
+        Assert.Equal(OrderStatus.PendingPayment, (await verificationDb.Orders.FindAsync(order.Id))!.Status);
+    }
+
+    [Theory]
     [InlineData(OrderStatus.FulfillmentInProgress)]
     [InlineData(OrderStatus.PartiallyProcessed)]
     public async Task Paid_Intermediate_Order_Should_Not_Create_Another_Checkout(OrderStatus status)
@@ -111,9 +337,10 @@ public class PaymentInitializationResilienceTests
     }
 
     [Theory]
-    [InlineData(OrderStatus.Expired, false)]
-    [InlineData(OrderStatus.PendingPayment, true)]
-    public async Task Expired_Order_Should_Not_Create_A_Checkout_On_Sqlite(OrderStatus status, bool deadlineElapsed)
+    [InlineData(OrderStatus.Expired, false, OrderStatus.Expired)]
+    [InlineData(OrderStatus.PendingPayment, true, OrderStatus.Expired)]
+    [InlineData(OrderStatus.Failed, true, OrderStatus.Failed)]
+    public async Task Expired_Order_Should_Not_Create_A_Checkout_On_Sqlite(OrderStatus status, bool deadlineElapsed, OrderStatus expectedStatus)
     {
         await using var fixture = await PaymentFixture.CreateAsync(status, deadlineElapsed: deadlineElapsed);
         var provider = new TrackingPaymentProvider();
@@ -125,7 +352,7 @@ public class PaymentInitializationResilienceTests
         Assert.Contains("expired", result.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, provider.InitCalls);
         await using var verificationDb = fixture.CreateVerificationContext();
-        Assert.Equal(OrderStatus.Expired, (await verificationDb.Orders.SingleAsync(x => x.Id == fixture.OrderId)).Status);
+        Assert.Equal(expectedStatus, (await verificationDb.Orders.SingleAsync(x => x.Id == fixture.OrderId)).Status);
         Assert.Empty(await verificationDb.Payments.ToListAsync());
     }
 

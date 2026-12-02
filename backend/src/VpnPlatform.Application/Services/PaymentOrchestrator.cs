@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -32,6 +33,19 @@ public class PaymentOrchestrator : IPaymentWebhookProcessor
         RefundStatus.New,
         RefundStatus.Pending,
         RefundStatus.Unknown
+    };
+
+    private static readonly PaymentStatus[] OpenCheckoutAttemptStatuses =
+    {
+        PaymentStatus.New,
+        PaymentStatus.Pending,
+        PaymentStatus.WaitingConfirmation
+    };
+
+    private static readonly PaymentStatus[] RetryableCheckoutAttemptStatuses =
+    {
+        PaymentStatus.Failed,
+        PaymentStatus.Cancelled
     };
 
     private readonly IApplicationDbContext _db;
@@ -88,8 +102,12 @@ public class PaymentOrchestrator : IPaymentWebhookProcessor
 
         if (currentOrder.Status == OrderStatus.Expired || currentOrder.ExpiresAt <= _clock.UtcNow)
         {
-            StatusStateMachine.SetOrderStatus(order, OrderStatus.Expired, _clock.UtcNow);
-            await _db.SaveChangesAsync(cancellationToken);
+            if (currentOrder.Status != OrderStatus.Failed)
+            {
+                StatusStateMachine.SetOrderStatus(order, OrderStatus.Expired, _clock.UtcNow);
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+
             return Result<PaymentInitResult>.Failure("Order expired.");
         }
 
@@ -122,13 +140,17 @@ public class PaymentOrchestrator : IPaymentWebhookProcessor
             return Result<PaymentInitResult>.Failure("Payment return URL must be an absolute http/https URL without embedded credentials.");
         }
 
-        var existingPendingCandidates = await _db.Payments
-            .Where(x =>
-                x.OrderId == currentOrder.Id &&
-                x.Provider == command.Provider &&
-                x.PaymentProviderAccountId == account.Id &&
-                (x.Status == PaymentStatus.New || x.Status == PaymentStatus.Pending || x.Status == PaymentStatus.WaitingConfirmation))
+        var orderPayments = _db.Payments.Where(x => x.OrderId == currentOrder.Id);
+        var existingPendingCandidates = await orderPayments
+            .Where(x => OpenCheckoutAttemptStatuses.Contains(x.Status))
             .ToListAsync(cancellationToken);
+        if (existingPendingCandidates.Any(x => x.Provider != command.Provider || x.PaymentProviderAccountId != account.Id)
+            || await orderPayments.AnyAsync(x => !OpenCheckoutAttemptStatuses.Contains(x.Status)
+                && !RetryableCheckoutAttemptStatuses.Contains(x.Status), cancellationToken))
+        {
+            return Result<PaymentInitResult>.Failure("An earlier payment must be reconciled before starting another checkout.");
+        }
+
         var existingPending = existingPendingCandidates
             .OrderByDescending(x => x.CreatedAt)
             .FirstOrDefault();
@@ -147,6 +169,11 @@ public class PaymentOrchestrator : IPaymentWebhookProcessor
                 new PaymentInitResult(existingPending.ProviderPaymentId, existingConfirmationUrl, existingPending.RawResponse)));
         }
 
+        var retryCount = existingPending is null
+            ? await orderPayments.CountAsync(x => x.Provider == command.Provider
+                && x.PaymentProviderAccountId == account.Id
+                && RetryableCheckoutAttemptStatuses.Contains(x.Status), cancellationToken)
+            : 0;
         var payment = existingPending ?? new PaymentAttempt
         {
             OrderId = currentOrder.Id,
@@ -157,7 +184,7 @@ public class PaymentOrchestrator : IPaymentWebhookProcessor
             Currency = currentOrder.Currency,
             Status = PaymentStatus.New,
             ProviderPaymentId = $"local_{Guid.NewGuid():N}",
-            IdempotencyKey = BuildPaymentIdempotencyKey(currentOrder.Id, command.Provider, account.Id),
+            IdempotencyKey = BuildPaymentIdempotencyKey(currentOrder.Id, command.Provider, account.Id, retryCount),
             ReturnUrl = returnUrl,
             RawRequest = "{}",
             RawResponse = "{}",
@@ -167,18 +194,27 @@ public class PaymentOrchestrator : IPaymentWebhookProcessor
 
         if (existingPending is null)
         {
-            _db.Payments.Add(payment);
             try
             {
-                await _db.SaveChangesAsync(cancellationToken);
+                var reservation = await ReservePaymentAttemptAsync(order, currentOrder, payment, now, cancellationToken);
+                if (!reservation.IsSuccess)
+                {
+                    return Result<PaymentInitResult>.Failure(reservation.Error!, reservation.IsRetryable);
+                }
             }
-            catch (DbUpdateException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                _db.Payments.Remove(payment);
+                DetachUnreservedPayment(order, currentOrder, payment);
+                throw;
+            }
+            catch (Exception ex) when (ex is DbUpdateException or DbException)
+            {
+                DetachUnreservedPayment(order, currentOrder, payment);
                 try
                 {
                     var concurrentPayment = await _db.Payments.AsNoTracking()
-                        .FirstOrDefaultAsync(x => x.IdempotencyKey == payment.IdempotencyKey, cancellationToken);
+                        .FirstOrDefaultAsync(x => x.IdempotencyKey == payment.IdempotencyKey
+                            && OpenCheckoutAttemptStatuses.Contains(x.Status), cancellationToken);
                     if (concurrentPayment is not null && !string.IsNullOrWhiteSpace(concurrentPayment.ConfirmationUrl))
                     {
                         if (!TryNormalizeHttpUrl(concurrentPayment.ConfirmationUrl, out var concurrentConfirmationUrl))
@@ -293,6 +329,86 @@ public class PaymentOrchestrator : IPaymentWebhookProcessor
 
             return Result<PaymentInitResult>.Failure("Payment was created by the provider but its local outcome could not be finalized; retry with the same order before creating another payment.");
         }
+    }
+
+    private async Task<Result<bool>> ReservePaymentAttemptAsync(Order order, Order snapshot, PaymentAttempt payment, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (!StatusStateMachine.CanTransition(snapshot.Status, OrderStatus.PendingPayment))
+        {
+            return Result<bool>.Failure("This order cannot be returned to pending payment.");
+        }
+
+        var relationalDb = _db is DbContext dbContext && dbContext.Database.IsRelational() ? dbContext : null;
+        await using var transaction = relationalDb is not null
+            ? await relationalDb.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        if (snapshot.Status == OrderStatus.Failed && snapshot.PromoCodeId.HasValue)
+        {
+            // A failed order no longer counts toward promo limits. Reserve the promo before making it pending.
+            var promo = await new OrderService(_db, _clock).ReservePromoForOrderRetryAsync(snapshot, cancellationToken);
+            if (!promo.IsSuccess)
+            {
+                return promo;
+            }
+        }
+
+        if (relationalDb is not null)
+        {
+            // Serialize reservations for the same order, even when the default merchant account changes.
+            var reserved = await _db.Orders
+                .Where(x => x.Id == snapshot.Id && x.Status == snapshot.Status && x.PaidAt == null
+                    && x.UpdatedAt == snapshot.UpdatedAt && x.ExpiresAt == snapshot.ExpiresAt
+                    && x.PaymentProvider == snapshot.PaymentProvider)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.Status, OrderStatus.PendingPayment)
+                    .SetProperty(x => x.UpdatedAt, now), cancellationToken);
+            if (reserved != 1 || await _db.Payments.AnyAsync(x => x.OrderId == snapshot.Id
+                    && !RetryableCheckoutAttemptStatuses.Contains(x.Status), cancellationToken))
+            {
+                throw new DbUpdateConcurrencyException("The order changed before its payment attempt could be reserved.");
+            }
+        }
+        else
+        {
+            StatusStateMachine.SetOrderStatus(order, OrderStatus.PendingPayment, now);
+        }
+
+        _db.Payments.Add(payment);
+        await _db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            StatusStateMachine.SetOrderStatus(order, OrderStatus.PendingPayment, now);
+            AcceptCheckoutOrderState(relationalDb!, order);
+        }
+        StatusStateMachine.SetOrderStatus(snapshot, OrderStatus.PendingPayment, now);
+        return Result<bool>.Success(true);
+    }
+
+    private void DetachUnreservedPayment(Order order, Order snapshot, PaymentAttempt payment)
+    {
+        if (_db is DbContext dbContext)
+        {
+            dbContext.Entry(payment).State = EntityState.Detached;
+            RestoreTrackedOrder(order, snapshot);
+            AcceptCheckoutOrderState(dbContext, order);
+        }
+        else
+        {
+            _db.Payments.Remove(payment);
+            RestoreTrackedOrder(order, snapshot);
+        }
+    }
+
+    private static void AcceptCheckoutOrderState(DbContext dbContext, Order order)
+    {
+        var entry = dbContext.Entry(order);
+        var status = entry.Property(x => x.Status);
+        status.OriginalValue = order.Status;
+        status.IsModified = false;
+        var updatedAt = entry.Property(x => x.UpdatedAt);
+        updatedAt.OriginalValue = order.UpdatedAt;
+        updatedAt.IsModified = false;
     }
 
     private async Task<bool> TrySavePaymentStateAsync()
@@ -1185,7 +1301,10 @@ public class PaymentOrchestrator : IPaymentWebhookProcessor
         else if (status is PaymentStatus.Failed or PaymentStatus.Cancelled)
         {
             payment.FailedAt ??= now;
-            if (payment.Order is not null && payment.Order.Status != OrderStatus.Completed)
+            if (payment.Order is not null && !HasReceivedPayment(payment.Order)
+                && StatusStateMachine.CanTransition(payment.Order.Status, OrderStatus.Failed)
+                && !await _db.Payments.AnyAsync(x => x.OrderId == payment.OrderId && x.Id != payment.Id
+                    && (OpenCheckoutAttemptStatuses.Contains(x.Status) || x.Status == PaymentStatus.Unknown), cancellationToken))
             {
                 StatusStateMachine.SetOrderStatus(payment.Order, OrderStatus.Failed, now);
                 await QueuePaymentFailedTelegramNotificationsAsync(payment.Order, payment, status, now, cancellationToken);
@@ -1571,8 +1690,11 @@ public class PaymentOrchestrator : IPaymentWebhookProcessor
     private static RefundDto MapRefund(Refund refund)
         => new(refund.Id, refund.PaymentAttemptId, refund.Provider, refund.ProviderRefundId, refund.Status.ToString(), refund.Amount, refund.Currency, refund.Reason, refund.CreatedAt, refund.RefundedAt);
 
-    private static string BuildPaymentIdempotencyKey(Guid orderId, PaymentProvider provider, Guid accountId)
-        => Sha256($"payment:{orderId:N}:{provider}:{accountId:N}");
+    private static string BuildPaymentIdempotencyKey(Guid orderId, PaymentProvider provider, Guid accountId, int retryCount)
+    {
+        var key = $"payment:{orderId:N}:{provider}:{accountId:N}";
+        return Sha256(retryCount == 0 ? key : $"{key}:retry:{retryCount}");
+    }
 
     private static string BuildRefundIdempotencyKey(Guid paymentId, decimal amount, string reason)
         => Sha256($"refund:{paymentId:N}:{amount.ToString("0.00", CultureInfo.InvariantCulture)}:{reason.Trim()}");
