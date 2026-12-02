@@ -962,6 +962,11 @@ function validateTariffForm(form: UpdateTariffPayload, featuresText = '') {
   return errors
 }
 
+function validateSupportDraft(text: string) {
+  const length = text.trim().length
+  return length === 1 || length > 4000 ? ['Введите от 2 до 4000 символов.'] : []
+}
+
 function validatePaymentProviderForm(
   form: UpsertPaymentProviderAccountPayload,
   setup: PaymentProviderSetup,
@@ -1144,8 +1149,10 @@ export function App() {
   const [supportMessages, setSupportMessages] = useState<SupportMessageDto[]>([])
   const [supportMessagesLoading, setSupportMessagesLoading] = useState(false)
   const [supportMessagesError, setSupportMessagesError] = useState('')
-  const [supportReplyText, setSupportReplyText] = useState('')
-  const [supportNoteText, setSupportNoteText] = useState('')
+  const [supportReplyDraft, setSupportReplyDraft] = useState({ text: '' })
+  const [supportNoteDraft, setSupportNoteDraft] = useState({ text: '' })
+  const supportReplyErrors = validateSupportDraft(supportReplyDraft.text)
+  const supportNoteErrors = validateSupportDraft(supportNoteDraft.text)
   const [tariffs, setTariffs] = useState<AdminTariffDto[]>([])
   const [tariffForm, setTariffForm] = useState<UpdateTariffPayload>(defaultTariffForm)
   const [tariffFeaturesText, setTariffFeaturesText] = useState('')
@@ -1388,8 +1395,8 @@ export function App() {
     setSupportMessages([])
     setSupportMessagesLoading(false)
     setSupportMessagesError('')
-    setSupportReplyText('')
-    setSupportNoteText('')
+    setSupportReplyDraft({ text: '' })
+    setSupportNoteDraft({ text: '' })
     setSelectedSupportConversationId(conversationId)
   }
 
@@ -1975,8 +1982,8 @@ export function App() {
     supportMessagesLoadInFlight.current = null
     setSupportMessagesLoading(false)
     setSupportMessagesError('')
-    setSupportReplyText('')
-    setSupportNoteText('')
+    setSupportReplyDraft({ text: '' })
+    setSupportNoteDraft({ text: '' })
     setTariffs([])
     setTariffForm(defaultTariffForm)
     setTariffFeaturesText('')
@@ -3404,7 +3411,9 @@ export function App() {
   }
 
   const handleReplySupport = async () => {
-    if (!token || !canWriteSection('support') || !selectedSupportConversationId || !supportReplyText.trim()) return
+    const submittedDraft = supportReplyDraft
+    const text = submittedDraft.text.trim()
+    if (!token || !canWriteSection('support') || !selectedSupportConversationId || !text || supportReplyErrors.length > 0) return
     const conversationId = selectedSupportConversationId
     const operationId = sessionOperationId.current
     const operationIsCurrent = () => sessionOperationId.current === operationId
@@ -3412,7 +3421,7 @@ export function App() {
     if (!conversation) return
     await runAction('support', `support-reply-${conversationId}`, async () => {
       try {
-        const result = await api.replyAdminSupportConversation(token, conversationId, supportReplyText.trim(), conversation.revision)
+        const result = await api.replyAdminSupportConversation(token, conversationId, text, conversation.revision)
         if (!operationIsCurrent()) return
         setNotice(result.status === 'queued'
           ? 'Ответ сохранен и поставлен в очередь отправки Telegram.'
@@ -3431,7 +3440,9 @@ export function App() {
         throw error
       }
       if (!operationIsCurrent()) return
-      if (selectedSupportConversationIdRef.current === conversationId) setSupportReplyText('')
+      if (selectedSupportConversationIdRef.current === conversationId) {
+        setSupportReplyDraft((current) => current === submittedDraft ? { text: '' } : current)
+      }
       await loadAll(token, adminSession, { operationId })
       if (operationIsCurrent() && selectedSupportConversationIdRef.current === conversationId) {
         await loadSupportMessages(conversationId, token, operationId)
@@ -3469,7 +3480,9 @@ export function App() {
   }
 
   const handleSupportNote = async () => {
-    if (!token || !canWriteSection('support') || !selectedSupportConversationId || !supportNoteText.trim()) return
+    const submittedDraft = supportNoteDraft
+    const text = submittedDraft.text.trim()
+    if (!token || !canWriteSection('support') || !selectedSupportConversationId || !text || supportNoteErrors.length > 0) return
     const conversationId = selectedSupportConversationId
     const operationId = sessionOperationId.current
     const operationIsCurrent = () => sessionOperationId.current === operationId
@@ -3477,7 +3490,7 @@ export function App() {
     if (!conversation) return
     await runAction('support', `support-note-${conversationId}`, async () => {
       try {
-        await api.addAdminSupportInternalNote(token, conversationId, supportNoteText.trim(), conversation.revision)
+        await api.addAdminSupportInternalNote(token, conversationId, text, conversation.revision)
       } catch (error) {
         if (!operationIsCurrent()) return
         if (error instanceof ApiClientError && error.status === 409) {
@@ -3490,7 +3503,9 @@ export function App() {
         throw error
       }
       if (!operationIsCurrent()) return
-      if (selectedSupportConversationIdRef.current === conversationId) setSupportNoteText('')
+      if (selectedSupportConversationIdRef.current === conversationId) {
+        setSupportNoteDraft((current) => current === submittedDraft ? { text: '' } : current)
+      }
       setNotice('Внутренняя заметка сохранена.')
       await loadAll(token, adminSession, { operationId })
       if (operationIsCurrent() && selectedSupportConversationIdRef.current === conversationId) {
@@ -5387,12 +5402,14 @@ export function App() {
           {!supportMessagesLoading && !supportMessagesError && selectedSupportConversationId && supportMessages.length === 0 && <EmptyState title="Сообщений нет" description="Для выбранного обращения сообщения пока не сохранены." />}
           <div className="list-stack mt-12">{supportMessages.slice(-12).map((message) => <div key={message.id} className="list-item-vertical"><div className="card-head"><strong>{formatStatusLabel(message.direction)}{message.isInternalNote ? ' · внутренняя заметка' : ''}</strong><span className="muted">{formatDate(message.createdAt)}</span></div><div>{message.text}</div></div>)}</div>
           <form hidden={!canWriteSection('support')} className="mt-12" aria-busy={actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} onSubmit={(event) => { event.preventDefault(); void handleReplySupport() }}>
-            <label><span>Ответ пользователю</span><textarea value={supportReplyText} onChange={(e) => setSupportReplyText(e.target.value)} rows={3} placeholder="Текст ответа" /></label>
-            <PrimaryButton type="submit" disabled={!selectedSupportConversationId || !supportReplyText.trim() || actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} aria-busy={actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))}>{supportConversations.find((conversation) => conversation.id === selectedSupportConversationId)?.telegramUserId ? 'Отправить через Telegram' : 'Сохранить ответ'}</PrimaryButton>
+            <label><span>Ответ пользователю</span><textarea value={supportReplyDraft.text} onChange={(e) => setSupportReplyDraft({ text: e.target.value })} rows={3} placeholder="Текст ответа" disabled={!selectedSupportConversationId} aria-invalid={supportReplyErrors.length > 0} /></label>
+            <FormValidationSummary errors={supportReplyErrors} />
+            <PrimaryButton type="submit" disabled={!selectedSupportConversationId || !supportReplyDraft.text.trim() || supportReplyErrors.length > 0 || actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} aria-busy={actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))}>{supportConversations.find((conversation) => conversation.id === selectedSupportConversationId)?.telegramUserId ? 'Отправить через Telegram' : 'Сохранить ответ'}</PrimaryButton>
           </form>
           <form hidden={!canWriteSection('support')} className="mt-12" aria-busy={actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} onSubmit={(event) => { event.preventDefault(); void handleSupportNote() }}>
-            <label><span>Внутренняя заметка</span><textarea value={supportNoteText} onChange={(e) => setSupportNoteText(e.target.value)} rows={2} placeholder="Видно только администраторам" /></label>
-            <PrimaryButton type="submit" disabled={!selectedSupportConversationId || !supportNoteText.trim() || actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} aria-busy={actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} className="button-secondary">Добавить заметку</PrimaryButton>
+            <label><span>Внутренняя заметка</span><textarea value={supportNoteDraft.text} onChange={(e) => setSupportNoteDraft({ text: e.target.value })} rows={2} placeholder="Видно только администраторам" disabled={!selectedSupportConversationId} aria-invalid={supportNoteErrors.length > 0} /></label>
+            <FormValidationSummary errors={supportNoteErrors} />
+            <PrimaryButton type="submit" disabled={!selectedSupportConversationId || !supportNoteDraft.text.trim() || supportNoteErrors.length > 0 || actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} aria-busy={actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} className="button-secondary">Добавить заметку</PrimaryButton>
           </form>
         </Card>
       </div>

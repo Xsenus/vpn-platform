@@ -847,8 +847,10 @@ function AccountPage({
   const accountActionInFlightRef = useRef<string | null>(null)
   const accountActionRequestIdRef = useRef(0)
   const resetEmailRef = useRef(resetEmail)
+  const resetTokenRef = useRef(resetToken)
   const newPasswordRef = useRef(newPassword)
   resetEmailRef.current = resetEmail
+  resetTokenRef.current = resetToken
   newPasswordRef.current = newPassword
   const content = (key: string) => pageContent[key] ?? defaultHomeContent[key] ?? ''
 
@@ -919,6 +921,7 @@ function AccountPage({
       && accountActionInFlightRef.current === id
     setBusy(true)
     setError('')
+    setResetMessage('')
     try {
       await action(isCurrent)
     } catch (error) {
@@ -951,7 +954,7 @@ function AccountPage({
           : await api.register(
             submittedEmail,
             submittedPassword,
-            submittedDisplayName.trim() || submittedEmail.trim(),
+            submittedDisplayName.trim(),
             submittedReferralCode
           )
         if (isCurrent()) onAuthenticated(response)
@@ -995,6 +998,7 @@ function AccountPage({
         await api.resetPassword(submittedToken, submittedPassword)
         if (!isCurrent()) return
         onPasswordReset()
+        if (resetTokenRef.current === submittedToken) setResetToken('')
         if (newPasswordRef.current === submittedPassword) setNewPassword('')
         setResetMessage('Пароль изменён. Войдите с новым паролем.')
       }

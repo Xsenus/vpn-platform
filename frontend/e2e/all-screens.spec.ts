@@ -1261,6 +1261,7 @@ test('every admin section renders without blank screens or browser errors', asyn
   await page.goto('http://127.0.0.1:5295/')
   await expect(page).toHaveTitle('Вход — Админ-панель VPN Platform')
   await expectPageQuality(page, 'admin auth')
+  await expectWordsStayIntact(page, '.login-panel-header h2', 'admin login heading')
   await expectWcagQuality(page, 'admin auth')
   await expectLocalBackgroundAssets(page, ['.admin-login-intro'])
   await captureAuditScreenshot(page, testInfo, 'admin-auth-desktop')

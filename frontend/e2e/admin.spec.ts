@@ -3500,6 +3500,68 @@ test('admin serializes support mutations for one conversation', async ({ page })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 })
 
+for (const form of [
+  { label: 'Ответ пользователю', submit: 'Сохранить ответ', route: 'reply', notice: 'Ответ сохранен в обращении.' },
+  { label: 'Внутренняя заметка', submit: 'Добавить заметку', route: 'notes', notice: 'Внутренняя заметка сохранена.' }
+]) {
+  test(`admin validates ${form.route} and preserves the next support draft while saving`, async ({ page }, testInfo) => {
+    testInfo.setTimeout(60_000)
+    const api = await mockAdminApi(page)
+    api.useSupportLifecycleFixture()
+    await seedAdminSession(page, 'admin-support-draft-token', 'admin-support-draft-refresh')
+
+    const path = `/api/admin/support/conversations/support-e2e/${form.route}`
+    let releasePost = () => {}
+    const waitForPostRelease = new Promise<void>((resolve) => { releasePost = resolve })
+    let postReceived = false
+    await page.route(`**${path}`, async (route) => {
+      if (route.request().method() === 'POST') {
+        postReceived = true
+        await waitForPostRelease
+      }
+      await route.fallback()
+    })
+
+    try {
+      await page.goto('/')
+      await expect(page.locator('.admin-shell')).toBeVisible()
+      await openAdminSection(page, 'Поддержка', 'support')
+      const panel = page.locator('#support')
+      await expect(panel.getByText('Нужна проверка доступа', { exact: true })).toBeVisible()
+      const input = panel.getByLabel(form.label)
+      const submit = panel.getByRole('button', { name: form.submit })
+      const editor = input.locator('xpath=ancestor::form')
+
+      for (const invalid of ['я', 'я'.repeat(4001)]) {
+        await input.fill(invalid)
+        await expect(editor.getByText('Введите от 2 до 4000 символов.')).toBeVisible()
+        await expect(submit).toBeDisabled()
+        await editor.dispatchEvent('submit')
+      }
+      await input.fill('я'.repeat(4000))
+      await expect(submit).toBeEnabled()
+      await input.fill(' да ')
+      await submit.click()
+      await expect.poll(() => postReceived).toBe(true)
+      await expect(submit).toBeDisabled()
+      await input.fill('Следующий черновик')
+      releasePost()
+
+      await expect(page.getByText(form.notice, { exact: true })).toBeVisible()
+      await expect(input).toHaveValue('Следующий черновик')
+      expect(api.getRequestCount(path, 'POST')).toBe(1)
+      expect(api.getLastRequest(path, 'POST')?.body).toEqual({ text: 'да', revision: 0 })
+
+      await submit.click()
+      await expect.poll(() => api.getRequestCount(path, 'POST')).toBe(2)
+      await expect(input).toHaveValue('')
+      expect(api.getLastRequest(path, 'POST')?.body).toEqual({ text: 'Следующий черновик', revision: 1 })
+    } finally {
+      releasePost()
+    }
+  })
+}
+
 test('admin serializes subscription and VPN access commands per resource', async ({ page }, testInfo) => {
   testInfo.setTimeout(45_000)
   const api = await mockAdminApi(page)

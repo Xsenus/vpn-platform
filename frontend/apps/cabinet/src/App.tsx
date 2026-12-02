@@ -136,6 +136,7 @@ export function App() {
   const [supportSubscriptionId, setSupportSubscriptionId] = useState('')
   const [supportLoading, setSupportLoading] = useState(false)
   const [supportMessagesError, setSupportMessagesError] = useState('')
+  const [supportCreateError, setSupportCreateError] = useState('')
   const [telegramStatus, setTelegramStatus] = useState<TelegramStatusDto | null>(null)
   const [telegramLink, setTelegramLink] = useState<TelegramLinkTokenDto | null>(null)
   const [paymentProviders, setPaymentProviders] = useState<PublicPaymentProviderDto[]>([])
@@ -329,6 +330,7 @@ export function App() {
     setSupportSubscriptionId('')
     setSupportLoading(false)
     setSupportMessagesError('')
+    setSupportCreateError('')
     setTelegramStatus(null)
     setTelegramLink(null)
     setPaymentProviders([])
@@ -350,14 +352,14 @@ export function App() {
     removeSessionStorageItem(REFRESH_TOKEN_STORAGE_KEY)
   }
 
-  const handleAuthenticatedError = (error: unknown, fallback: string) => {
+  const handleAuthenticatedError = (error: unknown, fallback: string, reportError = setError) => {
     if (isCabinetSessionRejected(error)) {
       clearSession()
       setError(cabinetSessionEndedMessage)
       return
     }
 
-    setError(normalizeApiError(error, fallback))
+    reportError(normalizeApiError(error, fallback))
   }
 
   const storeSession = async (response: AuthResponse, operationId: number) => {
@@ -465,7 +467,8 @@ export function App() {
   const runSessionAction = async (
     id: string,
     fallback: string,
-    action: (context: CabinetActionContext) => Promise<void>
+    action: (context: CabinetActionContext) => Promise<void>,
+    reportError = setError
   ) => {
     if (!token || sessionOperationId.current !== renderSessionOperationId || sessionActionInFlight.current) return false
     const request: CabinetActionRequest = { id, operationId: renderSessionOperationId }
@@ -485,7 +488,7 @@ export function App() {
       })
       return isCurrent()
     } catch (e) {
-      if (isCurrent()) handleAuthenticatedError(e, fallback)
+      if (isCurrent()) handleAuthenticatedError(e, fallback, reportError)
       return false
     } finally {
       if (sessionActionInFlight.current === request) sessionActionInFlight.current = null
@@ -742,7 +745,7 @@ export function App() {
     const mode = authMode
     const email = authEmail.trim()
     const password = authPassword
-    const displayName = authDisplayName.trim() || email
+    const displayName = authDisplayName.trim()
     const referralCode = authReferralCode
     const submittedForm = authFormSnapshotRef.current
     await runAuthAction(
@@ -903,7 +906,7 @@ export function App() {
     if (!token) return
     const validationErrors = validateSupportRequest(supportSubject, supportText)
     if (validationErrors.length > 0) {
-      setError(validationErrors.join(' '))
+      setSupportCreateError(validationErrors.join(' '))
       return
     }
 
@@ -915,6 +918,7 @@ export function App() {
       subscriptionId: supportSubscriptionId || null
     }
     await runSessionAction('support-create', 'Не удалось создать обращение в поддержку', async (action) => {
+      setSupportCreateError('')
       const conversation = await api.createMySupportConversation(token, {
         ...payload
       })
@@ -932,7 +936,7 @@ export function App() {
       }
       if (!await loadSupportMessages(conversation.id, token, action.operationId)) return
       setNotice('Обращение в поддержку создано.')
-    })
+    }, setSupportCreateError)
   }
 
   const handleReplySupportConversation = async () => {
@@ -1638,7 +1642,7 @@ export function App() {
               </div>
               <StatusBadge value={`${openSupportConversations} open`} />
             </div>
-            <form className="form-grid" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void handleCreateSupportConversation() }}>
+            <form aria-label="Создание обращения" className="form-grid" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void handleCreateSupportConversation() }}>
               <label>
                 <span>Тема</span>
                 <input value={supportSubject} onChange={(e) => setSupportSubject(e.target.value)} placeholder="Например, не прошла оплата" maxLength={160} required />
@@ -1669,6 +1673,8 @@ export function App() {
                 <span>Сообщение</span>
                 <textarea value={supportText} onChange={(e) => setSupportText(e.target.value)} rows={4} placeholder="Опишите проблему: что делали, какой тариф или платеж проверяли, что увидели на экране." maxLength={4000} required />
               </label>
+              <p className="muted full-width no-margin-bottom">Тема — от 4 символов, сообщение — от 10.</p>
+              {supportCreateError && <div className="full-width"><ErrorBlock message={supportCreateError} /></div>}
               <div className="form-actions">
                 <PrimaryButton type="submit" disabled={busy || validateSupportRequest(supportSubject, supportText).length > 0} aria-busy={busy}>Создать обращение</PrimaryButton>
               </div>
@@ -1729,11 +1735,12 @@ export function App() {
                   </div>
                 ))}
                 {selectedSupportConversation && (
-                  <form className="mt-12" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void handleReplySupportConversation() }}>
+                  <form aria-label="Ответ в поддержку" className="mt-12" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void handleReplySupportConversation() }}>
                     <label>
                       <span>Ответ</span>
                       <textarea value={supportReplyText} onChange={(e) => setSupportReplyText(e.target.value)} rows={3} placeholder="Напишите уточнение или ответ поддержке" maxLength={4000} />
                     </label>
+                    <p className="muted no-margin-bottom">Ответ — от 2 символов.</p>
                     <div className="toolbar compact mt-12">
                       <PrimaryButton type="submit" disabled={busy || validateSupportReply(supportReplyText).length > 0} aria-busy={busy}>Отправить</PrimaryButton>
                       {selectedSupportConversation.status === 'closed'

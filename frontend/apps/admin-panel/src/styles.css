@@ -90,7 +90,16 @@
   font-size: 24px;
 }
 
-.login-panel-header,
+.login-panel-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.login-panel-header > .status-badge {
+  justify-self: start;
+}
+
 .admin-session-actions {
   display: flex;
   align-items: flex-start;
@@ -545,7 +554,6 @@
     max-height: 320px;
   }
 
-  .login-panel-header,
   .admin-session-actions,
   .admin-login-session,
   .provider-check-result-head,
@@ -577,7 +585,6 @@
     grid-template-columns: 1fr;
   }
 
-  .login-panel-header,
   .admin-session-actions {
     align-items: stretch;
     flex-direction: column;

@@ -79,6 +79,47 @@ public class SubscriptionScenarioProvisioningTests
             && command.Contains("LIMIT 1", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Node_Allocation_Should_Require_A_Matching_Node_Group_Before_Provisioning(bool useSqlite)
+    {
+        await using var connection = useSqlite ? new SqliteConnection("Data Source=:memory:") : null;
+        if (connection is not null)
+        {
+            await connection.OpenAsync();
+        }
+        await using var db = connection is null
+            ? CreateDb()
+            : new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+
+        db.VpnPanels.Add(new VpnPanel
+        {
+            Name = "ungrouped-panel",
+            BaseUrl = "https://ungrouped.example.test",
+            Region = "eu",
+            Status = VpnPanelStatus.Active,
+            HealthStatus = HealthStatus.Healthy,
+            Capacity = 100
+        });
+        await db.SaveChangesAsync();
+
+        var tariff = new Tariff { Name = "Grouped plan", Slug = "grouped", AllowedRegionsCsv = "eu", AllowedNodeGroupsCsv = "premium" };
+        var allocator = new NodeAllocationService(db);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => allocator.SelectNodeAsync(tariff));
+        Assert.Equal(NodeAllocationService.NoAvailableNodeError, error.Message);
+        Assert.Empty(await db.VpnNodes.ToListAsync());
+
+        var permittedNode = Node(Guid.NewGuid(), "premium-node", "eu", priority: 100, protocol: "vless");
+        permittedNode.NodeGroup = new NodeGroup { Name = "Premium", Code = "premium" };
+        db.VpnNodes.Add(permittedNode);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(permittedNode.Id, (await allocator.SelectNodeAsync(tariff)).Id);
+    }
+
     [Fact]
     public async Task Sandbox_Node_Allocation_Should_Use_Exact_Protocol_And_A_Database_Top_One()
     {

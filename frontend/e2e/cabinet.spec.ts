@@ -909,6 +909,19 @@ async function seedCabinetSession(page: Page, accessToken: string, refreshToken:
   }, { accessToken, refreshToken })
 }
 
+test('cabinet registration leaves the optional name empty for a long valid email', async ({ page }) => {
+  await mockCabinetApi(page)
+  await page.goto('/')
+  await page.getByRole('tab', { name: 'Регистрация' }).click()
+  const authPanel = page.locator('#cabinet-auth-panel')
+  const email = `${'a'.repeat(55)}@${'b'.repeat(35)}.example.test`
+  await authPanel.getByLabel('Email').fill(email)
+  await authPanel.getByRole('textbox', { name: 'Пароль', exact: true }).fill('Password123!')
+  const registration = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/auth/register')
+  await authPanel.getByRole('button', { name: 'Зарегистрироваться' }).click()
+  expect((await registration).postDataJSON()).toMatchObject({ email, displayName: '' })
+})
+
 test('cabinet auth hides private dashboard until the profile is loaded', async ({ page }) => {
   const api = await mockCabinetApi(page)
 
@@ -1542,17 +1555,39 @@ test('cabinet logout invalidates delayed support data and clears private drafts'
   await expect(page.getByLabel('Ответ')).toHaveValue('')
 })
 
-test('cabinet keeps a newer support draft and rejects duplicate creation', async ({ page }) => {
+test('cabinet shows support creation errors next to the saved draft and prevents duplicate requests', async ({ page }) => {
   const api = await mockCabinetApi(page)
   api.delayNextSupportCreateRequest()
   await seedCabinetSession(page, 'access-token-support-create', 'refresh-token-support-create')
 
   await page.goto('/')
   await expect(page.getByText(user.email, { exact: true })).toBeVisible()
-  await page.getByLabel('Тема').fill('Исходная тема обращения')
-  await page.getByLabel('Сообщение').fill('Исходный текст обращения')
+  const supportForm = page.getByRole('form', { name: 'Создание обращения' })
+  const topic = supportForm.getByLabel('Тема')
+  const message = supportForm.getByLabel('Сообщение')
+  const createButton = supportForm.getByRole('button', { name: 'Создать обращение' })
+  await expect(createButton).toBeDisabled()
+  await expect(supportForm.getByText('Тема — от 4 символов, сообщение — от 10.')).toBeVisible()
+  await topic.fill('Исходная тема обращения')
+  await message.fill('Исходный текст обращения')
 
-  const createButton = page.getByRole('button', { name: 'Создать обращение' })
+  const supportUrl = '**/api/me/support/conversations'
+  const failCreation = async (route: Route) => {
+    if (route.request().method() === 'POST') {
+      await fulfillJson(route, { error: 'support_temporarily_unavailable' }, 503)
+      return
+    }
+    await route.fallback()
+  }
+  await page.route(supportUrl, failCreation)
+  await createButton.click()
+  const error = supportForm.getByRole('alert')
+  await expect(error).toContainText('Не удалось выполнить запрос. Попробуйте еще раз.')
+  await expect(error).toBeInViewport()
+  await expect(topic).toHaveValue('Исходная тема обращения')
+  await expect(message).toHaveValue('Исходный текст обращения')
+  await page.unroute(supportUrl, failCreation)
+
   await createButton.evaluate((button) => {
     const form = (button as HTMLButtonElement).form
     form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
@@ -1560,13 +1595,15 @@ test('cabinet keeps a newer support draft and rejects duplicate creation', async
   })
   await expect.poll(() => api.getRequestCount('/api/me/support/conversations', 'POST')).toBe(1)
 
-  await page.getByLabel('Тема').fill('Новый черновик после отправки')
-  await page.getByLabel('Сообщение').fill('Новый текст не должен исчезнуть')
+  await topic.fill('Новый черновик после отправки')
+  await message.fill('Новый текст не должен исчезнуть')
   api.releaseSupportCreateRequest()
 
   await expect(page.getByRole('button', { name: /Исходная тема обращения/ })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Тема' })).toHaveValue('Новый черновик после отправки')
-  await expect(page.getByLabel('Сообщение')).toHaveValue('Новый текст не должен исчезнуть')
+  await expect(error).toHaveCount(0)
+  await expect(topic).toHaveValue('Новый черновик после отправки')
+  await expect(message).toHaveValue('Новый текст не должен исчезнуть')
+  await expect(page.getByRole('form', { name: 'Ответ в поддержку' }).getByText('Ответ — от 2 символов.')).toBeVisible()
   expect(api.getRequestCount('/api/me/support/conversations', 'POST')).toBe(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 })
