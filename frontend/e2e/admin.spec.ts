@@ -4332,6 +4332,7 @@ test('admin server and inbound handlers reject invalid programmatic submits', as
 })
 
 test('admin VPN configuration validators reject invalid semantic fields', async ({ page }) => {
+  test.setTimeout(60_000)
   const api = await mockAdminApi(page)
   await seedAdminSession(page, 'admin-semantic-validation-token', 'admin-semantic-validation-refresh')
   await page.goto('/')

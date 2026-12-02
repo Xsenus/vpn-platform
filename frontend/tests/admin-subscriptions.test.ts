@@ -87,13 +87,15 @@ test('cancelled subscription exposes no mutation or provider command', () => {
 })
 
 test('subscription action blocker rejects invalid commands before an API call', () => {
-  assert.equal(getAdminSubscriptionActionBlocker(subscription(), 'sync'), null)
+  const now = new Date('2026-08-05T00:00:00Z')
+
+  assert.equal(getAdminSubscriptionActionBlocker(subscription(), 'sync', now), null)
   assert.equal(
-    getAdminSubscriptionActionBlocker(subscription({ currentAccessId: null }), 'sync'),
+    getAdminSubscriptionActionBlocker(subscription({ currentAccessId: null }), 'sync', now),
     'У подписки нет текущего VPN-доступа для синхронизации.'
   )
   assert.equal(
-    getAdminSubscriptionActionBlocker(subscription({ status: 'Cancelled' }), 'sync'),
+    getAdminSubscriptionActionBlocker(subscription({ status: 'Cancelled' }), 'sync', now),
     'Отменённая подписка является терминальной. Доступны только просмотр и история.'
   )
 })

@@ -64,6 +64,7 @@ public class NodeAllocationService
             return selected;
         }
 
+        // A panel already represented by a node must use that node's allocation rules.
         var panelQuery = _db.VpnPanels
             .Where(x =>
                 x.Status == VpnPanelStatus.Active &&
@@ -71,7 +72,8 @@ public class NodeAllocationService
                 x.Region != "sandbox" &&
                 x.Name != "sandbox-x3ui-panel" &&
                 x.BaseUrl != "https://sandbox-node.local" &&
-                x.UsedCapacity < x.Capacity);
+                x.UsedCapacity < x.Capacity &&
+                !_db.VpnNodes.Any(node => node.PanelBaseUrl == x.BaseUrl || node.Name == x.Name));
         if (regionHints.Length > 0)
         {
             panelQuery = panelQuery.Where(x => regionHints.Contains(x.Region));
@@ -313,7 +315,14 @@ public class NodeAllocationService
             $"\"Region\" <> {AddParameter("sandbox")}",
             $"\"Name\" <> {AddParameter("sandbox-x3ui-panel")}",
             $"\"BaseUrl\" <> {AddParameter("https://sandbox-node.local")}",
-            "\"UsedCapacity\" < \"Capacity\""
+            "\"UsedCapacity\" < \"Capacity\"",
+            """
+            NOT EXISTS (
+                SELECT 1
+                FROM "VpnNodes" AS n
+                WHERE n."PanelBaseUrl" = p."BaseUrl" OR n."Name" = p."Name"
+            )
+            """
         };
         if (regionHints.Count > 0)
         {
@@ -324,8 +333,8 @@ public class NodeAllocationService
             ? "julianday(\"CreatedAt\") DESC, \"Id\""
             : "CAST(\"UsedCapacity\" AS REAL) / CASE WHEN \"Capacity\" = 0 THEN 1 ELSE \"Capacity\" END, julianday(\"CreatedAt\"), \"Id\"";
         var sql = $"""
-            SELECT *
-            FROM "VpnPanels"
+            SELECT p.*
+            FROM "VpnPanels" AS p
             WHERE {string.Join(" AND ", where)}
             ORDER BY {orderBy}
             LIMIT 1

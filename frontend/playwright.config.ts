@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
+const chromiumExecutable = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+
 export default defineConfig({
   testDir: './e2e',
   timeout: 30_000,
@@ -13,7 +15,8 @@ export default defineConfig({
   ],
   use: {
     baseURL: 'http://127.0.0.1:5293',
-    trace: 'retain-on-failure'
+    trace: 'retain-on-failure',
+    ...(chromiumExecutable ? { launchOptions: { executablePath: chromiumExecutable } } : {})
   },
   webServer: [
     {
