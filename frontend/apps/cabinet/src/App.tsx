@@ -32,13 +32,17 @@ import { cabinetSessionEndedMessage, isCabinetAccessTokenExpired, isCabinetSessi
 import { buildOrderExportText, canOpenOrderPaymentConfirmation, formatOrderType, formatPaymentMoney, getLatestPaymentForOrder, getNextOrderPaymentExpiryDelay, getOrderPaymentAvailability, getOrderPaymentProviderAvailability, getOrderStatusMessage, getPaymentStatusMessage, groupPaymentsByOrderId } from './cabinet-payments'
 import { resolveCabinetPublicWebUrl } from './cabinet-public-url'
 import { countOpenSupportConversations, getSupportChannelLabel, getSupportStatusMessage, selectCurrentSupportConversation, validateSupportReply, validateSupportRequest } from './cabinet-support'
+import { isTelegramMiniAppPath, loadTelegramWebApp, telegramAdminUrl } from './telegram-mini-app'
 
 const api = new ApiClient(import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080')
 const configuredPublicWebUrl = import.meta.env.VITE_PUBLIC_WEB_URL
 const TOKEN_STORAGE_KEY = 'vpn-platform-cabinet-token'
 const REFRESH_TOKEN_STORAGE_KEY = 'vpn-platform-cabinet-refresh-token'
+const isTelegramMiniApp = typeof window !== 'undefined' && isTelegramMiniAppPath(window.location.pathname)
+const adminMiniAppUrl = telegramAdminUrl(import.meta.env.VITE_TELEGRAM_ADMIN_URL)
 
 function readSessionStorageItem(key: string) {
+  if (isTelegramMiniApp) return null
   try {
     return typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem(key)
   } catch {
@@ -47,6 +51,7 @@ function readSessionStorageItem(key: string) {
 }
 
 function writeSessionStorageItem(key: string, value: string) {
+  if (isTelegramMiniApp) return
   try {
     if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(key, value)
   } catch {
@@ -55,6 +60,7 @@ function writeSessionStorageItem(key: string, value: string) {
 }
 
 function removeSessionStorageItem(key: string) {
+  if (isTelegramMiniApp) return
   try {
     if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(key)
   } catch {
@@ -766,6 +772,31 @@ export function App() {
     )
   }
 
+  useEffect(() => {
+    if (!isTelegramMiniApp) return
+    void loadTelegramWebApp().then(app => {
+      app.ready()
+      app.expand()
+    }).catch(() => {
+      // Login displays an actionable error and can retry loading the bridge.
+    })
+  }, [])
+
+  const handleTelegramLogin = async () => {
+    await runAuthAction('telegram-login', true, (error) => {
+      setError(normalizeApiError(error, 'Не удалось войти через Telegram. Откройте Mini App заново.'))
+    }, async (action) => {
+      const app = await loadTelegramWebApp()
+      if (!app.initData) {
+        setError('Откройте кабинет по кнопке «Открыть VPN Platform» в боте Telegram.')
+        return
+      }
+      const response = await api.loginTelegramMiniApp(app.initData)
+      if (!action.isCurrent() || !await storeSession(response, action.operationId)) return
+      setNotice('Вход через Telegram выполнен.')
+    })
+  }
+
   const switchAuthMode = (nextMode: 'login' | 'register') => {
     setAuthMode(nextMode)
     setError('')
@@ -1108,9 +1139,9 @@ export function App() {
       <header className="topbar">
         <a className="app-brand" href={publicWebUrl}>VPN Platform</a>
         <nav aria-label="Основная навигация">
-          <a href={`${publicWebUrl}/tariffs`}>Тарифы</a>
+          {!isTelegramMiniApp && <a href={`${publicWebUrl}/tariffs`}>Тарифы</a>}
           <a href={`${publicWebUrl}/help`}>Помощь</a>
-          <a className="active" href="/" aria-current="page">Кабинет</a>
+          <a className="active" href={isTelegramMiniApp ? '/telegram' : '/'} aria-current="page">Кабинет</a>
           {token && <button type="button" className="nav-button" onClick={() => setAppVersionOpenSignal((value) => value + 1)}>Что нового</button>}
         </nav>
       </header>
@@ -1210,7 +1241,16 @@ export function App() {
 
       <div className="section">
         <Card>
-          {!token ? (
+          {!token && isTelegramMiniApp ? (
+            <>
+              <h3>Вход через Telegram</h3>
+              <p className="muted">В кабинете доступны ваши подписки, ключи и обращения в поддержку.</p>
+              <div className="form-actions">
+                <PrimaryButton type="button" disabled={busy} aria-busy={busy} onClick={() => void handleTelegramLogin()}>Войти через Telegram</PrimaryButton>
+                {adminMiniAppUrl && <a className="button button-ghost" href={adminMiniAppUrl}>Админ-панель</a>}
+              </div>
+            </>
+          ) : !token ? (
             <>
               <div className="section-header">
                 <div>

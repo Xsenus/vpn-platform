@@ -11,6 +11,7 @@ public sealed class TelegramBotRuntimeSettingsService
     public const string ModeKey = "telegram_bot.mode";
     public const string BotTokenProtectedKey = "telegram_bot.bot_token_protected";
     public const string SecretTokenProtectedKey = "telegram_bot.secret_token_protected";
+    public const string WebAppUrlKey = "telegram_bot.web_app_url";
 
     private readonly IApplicationDbContext _db;
     private readonly IConfiguration _configuration;
@@ -37,7 +38,8 @@ public sealed class TelegramBotRuntimeSettingsService
             ReadBoolSetting(settings, EnabledKey, ReadConfigBool("TelegramBot:Enabled")),
             NormalizeMode(ReadSetting(settings, ModeKey, _configuration["TelegramBot:Mode"] ?? "LongPolling")),
             ReadProtectedSetting(settings, BotTokenProtectedKey) ?? _configuration["TelegramBot:BotToken"] ?? string.Empty,
-            ReadProtectedSetting(settings, SecretTokenProtectedKey) ?? _configuration["TelegramBot:SecretToken"] ?? string.Empty);
+            ReadProtectedSetting(settings, SecretTokenProtectedKey) ?? _configuration["TelegramBot:SecretToken"] ?? string.Empty,
+            ReadSetting(settings, WebAppUrlKey, _configuration["TelegramBot:WebAppUrl"] ?? string.Empty));
     }
 
     private string? ReadProtectedSetting(IReadOnlyDictionary<string, string> settings, string key)
@@ -70,4 +72,4 @@ public sealed class TelegramBotRuntimeSettingsService
         => string.Equals(mode, "Webhook", StringComparison.OrdinalIgnoreCase) ? "Webhook" : "LongPolling";
 }
 
-public sealed record TelegramBotRuntimeSettings(bool Enabled, string Mode, string BotToken, string SecretToken);
+public sealed record TelegramBotRuntimeSettings(bool Enabled, string Mode, string BotToken, string SecretToken, string WebAppUrl = "");

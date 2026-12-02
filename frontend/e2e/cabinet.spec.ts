@@ -381,6 +381,11 @@ async function mockCabinetApi(page: Page) {
       return
     }
 
+    if (method === 'POST' && path === '/api/auth/telegram/mini-app') {
+      await fulfillJson(route, authResponse())
+      return
+    }
+
     if (method === 'POST' && path === '/api/auth/refresh') {
       if (refreshFailureStatus !== null) {
         await fulfillJson(route, { error: 'invalid_refresh_token' }, refreshFailureStatus)
@@ -908,6 +913,23 @@ async function seedCabinetSession(page: Page, accessToken: string, refreshToken:
     sessionStorage.setItem('vpn-platform-cabinet-refresh-token', refresh)
   }, { accessToken, refreshToken })
 }
+
+test('Telegram Mini App opens the existing cabinet without using a browser session', async ({ page }) => {
+  const api = await mockCabinetApi(page)
+  await seedCabinetSession(page, 'access-token-existing-web', 'refresh-token-existing-web')
+  await page.addInitScript(() => {
+    Object.assign(window, { Telegram: { WebApp: { initData: 'auth_date=1&hash=signed-for-test', ready() {}, expand() {} } } })
+  })
+  await page.goto('/telegram')
+  await expect(page.getByRole('heading', { name: 'Вход через Telegram' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Вход в личный кабинет' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Войти через Telegram' }).click()
+  await expect(page.getByText('Вход через Telegram выполнен.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'VPN-ключи' })).toBeVisible()
+  expect(api.getLastRequest('/api/auth/telegram/mini-app')?.body).toEqual({ initData: 'auth_date=1&hash=signed-for-test' })
+  expect(api.getRequestCount('/api/auth/telegram/mini-app', 'POST')).toBe(1)
+  expect(await page.evaluate(() => sessionStorage.getItem('vpn-platform-cabinet-token'))).toBe('access-token-existing-web')
+})
 
 test('cabinet registration leaves the optional name empty for a long valid email', async ({ page }) => {
   await mockCabinetApi(page)

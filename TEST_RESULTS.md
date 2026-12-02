@@ -14,6 +14,12 @@ Scope:
 - Formatter, strict UTF-8 without BOM, secret scan `739/0`, combined Docker Compose config, production VPN mode contract, cleanup and `git diff --check` pass.
 - Roadmap remains `784/798` closed, readiness `98.2%`, `14` remaining, `13` open, `1` in progress and `0` blocked; this integration pass does not replace missing real payment, SMTP/HTTPS or full staging evidence.
 
+## 2026-12-03 — авторизация Telegram Mini App
+
+- Проверка подписи `initData` привязана к активному токену бота и ограничена пятью минутами. На SQLite подтверждены регистрация Telegram-профиля, повторный вход в тот же профиль, отзыв сессии при отвязке, отказ для заблокированных и привилегированных аккаунтов, а также кнопка запуска в личном чате.
+- Прошли 46 серверных проверок Telegram, авторизации, настройки бота и защитных заголовков. В Chromium прошли 4 теста входа и обычной регистрации на десктопе и Pixel 5. TypeScript, три сборки, ограничение размера JS админки и `docker compose config` прошли.
+- Админка Mini App использует существующий вход с ролями. Для проверки внутри Telegram нужен отдельный тестовый бот и публичные HTTPS-адреса API, кабинета и админки.
+
 ## 2026-12-03 — второй проход Unslop по формам
 
 - За основу взят опубликованный коммит `582e9bb5`. Повторный проход по методике Дамира Соколовского проверил путь от открытия страницы до первого действия, группировку форм, плотность навигации, подписи и клавиатурный доступ. [Unslop, ревизия `620163e`, CC BY 4.0](https://github.com/heydamir/unslop/tree/620163eedb3529d9cd23a3994ed8d287d06f760d)

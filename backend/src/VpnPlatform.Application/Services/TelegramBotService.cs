@@ -59,6 +59,7 @@ public class TelegramBotService
     private readonly ITelegramInvoiceProvider? _invoiceProvider;
     private readonly ProvisioningService? _provisioningService;
     private readonly ISecretProtector? _secretProtector;
+    private readonly TelegramBotRuntimeSettingsService? _runtimeSettings;
 
     public TelegramBotService(
         IApplicationDbContext db,
@@ -68,7 +69,8 @@ public class TelegramBotService
         SubscriptionService? subscriptionService = null,
         ITelegramInvoiceProvider? invoiceProvider = null,
         ProvisioningService? provisioningService = null,
-        ISecretProtector? secretProtector = null)
+        ISecretProtector? secretProtector = null,
+        TelegramBotRuntimeSettingsService? runtimeSettings = null)
     {
         _db = db;
         _clock = clock;
@@ -78,6 +80,7 @@ public class TelegramBotService
         _invoiceProvider = invoiceProvider;
         _provisioningService = provisioningService;
         _secretProtector = secretProtector;
+        _runtimeSettings = runtimeSettings;
     }
 
     public async Task<Result<TelegramLinkTokenDto>> CreateLinkTokenAsync(Guid userId, string publicBotUsername, CancellationToken cancellationToken = default)
@@ -234,6 +237,7 @@ public class TelegramBotService
                 account.UserId = null;
                 account.LinkedAt = null;
                 account.UpdatedAt = now;
+                user.SessionVersion = checked(user.SessionVersion + 1);
             }
 
             try
@@ -332,11 +336,12 @@ public class TelegramBotService
             update.ProcessedAt = now;
             update.ErrorText = string.Empty;
             var responseChatId = route.ChatId ?? parsed.ChatId ?? parsed.TelegramUserId;
+            var replyMarkup = await AddMiniAppButtonAsync(route.ReplyMarkupJson, parsed, cancellationToken);
             StoreTelegramDelivery(
                 update,
                 route.ResponseText,
                 responseChatId,
-                route.ReplyMarkupJson,
+                replyMarkup,
                 route.PreCheckoutQueryId,
                 route.PreCheckoutOk,
                 route.PreCheckoutError);
@@ -346,7 +351,7 @@ public class TelegramBotService
                 true,
                 route.ResponseText,
                 responseChatId,
-                route.ReplyMarkupJson,
+                replyMarkup,
                 route.PreCheckoutQueryId,
                 route.PreCheckoutOk,
                 route.PreCheckoutError,
@@ -600,9 +605,32 @@ public class TelegramBotService
             }
         }, JsonOptions);
 
-    private async Task<TelegramAccount> UpsertTelegramAccountAsync(ParsedTelegramUpdate parsed, CancellationToken cancellationToken)
+    private async Task<string?> AddMiniAppButtonAsync(string? markup, ParsedTelegramUpdate parsed, CancellationToken cancellationToken)
     {
-        var telegramUserId = parsed.TelegramUserId!.Value;
+        if (_runtimeSettings is null || markup is null || !parsed.ChatId.HasValue || parsed.ChatId != parsed.TelegramUserId)
+        {
+            return markup;
+        }
+
+        var settings = await _runtimeSettings.LoadAsync(cancellationToken);
+        var url = TelegramMiniAppLaunch.NormalizeUrl(settings.WebAppUrl);
+        if (!settings.Enabled || url is null)
+        {
+            return markup;
+        }
+
+        var menu = JsonNode.Parse(markup);
+        if (menu?["inline_keyboard"] is not JsonArray keyboard)
+        {
+            return markup;
+        }
+
+        keyboard.Insert(0, JsonSerializer.SerializeToNode(new[] { new { text = "Открыть VPN Platform", web_app = new { url } } }, JsonOptions));
+        return menu.ToJsonString(JsonOptions);
+    }
+
+    private async Task<TelegramAccount> FindOrCreateTelegramAccountAsync(long telegramUserId, CancellationToken cancellationToken)
+    {
         var account = await _db.TelegramAccounts.FirstOrDefaultAsync(x => x.TelegramUserId == telegramUserId, cancellationToken);
         if (account is null)
         {
@@ -614,6 +642,12 @@ public class TelegramBotService
             _db.TelegramAccounts.Add(account);
         }
 
+        return account;
+    }
+
+    private async Task<TelegramAccount> UpsertTelegramAccountAsync(ParsedTelegramUpdate parsed, CancellationToken cancellationToken)
+    {
+        var account = await FindOrCreateTelegramAccountAsync(parsed.TelegramUserId!.Value, cancellationToken);
         account.Username = parsed.Username ?? account.Username;
         account.FirstName = parsed.FirstName ?? account.FirstName;
         account.LastName = parsed.LastName ?? account.LastName;
@@ -1205,6 +1239,45 @@ public class TelegramBotService
             }
         }, JsonOptions);
 
+    public async Task<Result<CreateTelegramUserResultDto>> RegisterMiniAppUserAsync(TelegramMiniAppIdentity identity, CancellationToken cancellationToken)
+    {
+        var account = await FindOrCreateTelegramAccountAsync(identity.Id, cancellationToken);
+        if (account.IsBlocked || (!account.UserId.HasValue && account.RegistrationCompletedAt.HasValue))
+        {
+            return Result<CreateTelegramUserResultDto>.Failure("Telegram account is unavailable.");
+        }
+
+        account.Username = identity.Username;
+        account.FirstName = identity.FirstName;
+        account.LastName = identity.LastName;
+        account.LanguageCode = identity.LanguageCode;
+        account.LastSeenAt = _clock.UtcNow;
+        account.UpdatedAt = _clock.UtcNow;
+        try
+        {
+            var result = await RegisterTelegramUserAsync(account, cancellationToken);
+            if (result.IsSuccess)
+            {
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+            return result;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            ClearChangeTracker();
+            return Result<CreateTelegramUserResultDto>.Failure("Telegram identity changed concurrently.", isRetryable: true);
+        }
+        catch (DbUpdateException ex) when (IsTelegramUserLinkUniqueConstraintViolation(ex)
+            || ex.InnerException?.Message.Contains("IX_TelegramAccounts_TelegramUserId", StringComparison.OrdinalIgnoreCase) == true
+            || ex.InnerException?.Message.Contains("TelegramAccounts.TelegramUserId", StringComparison.OrdinalIgnoreCase) == true
+            || ex.InnerException?.Message.Contains("IX_Users_Email", StringComparison.OrdinalIgnoreCase) == true
+            || ex.InnerException?.Message.Contains("Users.Email", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            ClearChangeTracker();
+            return Result<CreateTelegramUserResultDto>.Failure("Telegram identity was created concurrently.", isRetryable: true);
+        }
+    }
+
     public async Task<Result<CreateTelegramUserResultDto>> RegisterTelegramUserAsync(TelegramAccount account, CancellationToken cancellationToken = default)
     {
         if (account.UserId.HasValue)
@@ -1218,6 +1291,10 @@ public class TelegramBotService
 
         var placeholderEmail = $"tg_{account.TelegramUserId}@telegram.local";
         var user = await _db.Users.FirstOrDefaultAsync(x => x.Email == placeholderEmail, cancellationToken);
+        if (user is not null && (user.AuthSource != AuthSource.Telegram || !string.IsNullOrEmpty(user.PasswordHash)))
+        {
+            return Result<CreateTelegramUserResultDto>.Failure("Этот Telegram-аккаунт нужно привязать из личного кабинета.");
+        }
         var created = false;
         if (user is null)
         {
@@ -1237,7 +1314,6 @@ public class TelegramBotService
             };
             _db.Users.Add(user);
             created = true;
-            await _db.SaveChangesAsync(cancellationToken);
         }
 
         account.UserId = user.Id;

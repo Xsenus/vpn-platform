@@ -3606,6 +3606,14 @@ export class ApiClient {
     }, 'object', isAuthResponse)
   }
 
+  loginTelegramMiniApp(initData: string): Promise<AuthResponse> {
+    return this.request<AuthResponse>('/api/auth/telegram/mini-app', {
+      method: 'POST',
+      body: JSON.stringify({ initData }),
+      errorMessage: 'Не удалось войти через Telegram. Откройте Mini App заново.'
+    }, 'object', isAuthResponse)
+  }
+
   logout(token?: string | null, refreshToken?: string | null): Promise<{ status: string }> {
     return this.request<{ status: string }>('/api/auth/logout', {
       method: 'POST',

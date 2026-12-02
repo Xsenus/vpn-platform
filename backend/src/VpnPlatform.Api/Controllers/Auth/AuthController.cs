@@ -11,6 +11,7 @@ using VpnPlatform.Api.Contracts;
 using VpnPlatform.Api.Security;
 using VpnPlatform.Application.Abstractions;
 using VpnPlatform.Application.Common;
+using VpnPlatform.Application.Services;
 using VpnPlatform.Domain.Entities;
 using VpnPlatform.Domain.Enums;
 
@@ -50,7 +51,8 @@ public class AuthController : ControllerBase
         var normalizedEmail = NormalizeEmail(request?.Email);
         var password = request?.Password ?? string.Empty;
         var displayName = NormalizeDisplayName(request?.DisplayName, normalizedEmail);
-        if (!IsValidEmail(normalizedEmail) || string.IsNullOrWhiteSpace(password) || password.Trim().Length < 8 || displayName.Length > 80)
+        if (!IsValidEmail(normalizedEmail) || normalizedEmail.EndsWith("@telegram.local", StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(password) || password.Trim().Length < 8 || displayName.Length > 80)
         {
             return BadRequest(new { error = "invalid_registration_request" });
         }
@@ -131,6 +133,58 @@ public class AuthController : ControllerBase
         var response = await IssueAuthResponseAsync(user, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
 
+        return Ok(response);
+    }
+
+    [HttpPost("telegram/mini-app")]
+    [RequestSizeLimit(16_384)]
+    [EnableRateLimiting(ApiRateLimitPolicies.AuthSensitive)]
+    public async Task<IActionResult> LoginTelegramMiniApp(
+        [FromBody] TelegramMiniAppLoginRequest request,
+        [FromServices] TelegramBotRuntimeSettingsService telegramSettings,
+        [FromServices] TelegramBotService telegramBot,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var settings = await telegramSettings.LoadAsync(cancellationToken);
+        if (!settings.Enabled || string.IsNullOrWhiteSpace(settings.BotToken) || TelegramMiniAppLaunch.NormalizeUrl(settings.WebAppUrl) is null)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "telegram_mini_app_disabled" });
+        }
+
+        var identity = TelegramMiniAppLaunch.Verify(request.InitData, settings.BotToken, _clock.UtcNow);
+        if (identity is null)
+        {
+            return Unauthorized(new { error = "invalid_telegram_launch" });
+        }
+
+        var account = await telegramBot.RegisterMiniAppUserAsync(identity, cancellationToken);
+        if (!account.IsSuccess || account.Value is null)
+        {
+            return account.IsRetryable
+                ? StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "telegram_login_retry" })
+                : Unauthorized(new { error = "telegram_account_unavailable" });
+        }
+
+        var user = await _db.Users.SingleOrDefaultAsync(x => x.Id == account.Value.UserId
+            && _db.TelegramAccounts.Any(link => link.TelegramUserId == identity.Id && link.UserId == x.Id && !link.IsBlocked), cancellationToken);
+        if (user is null || user.IsBlocked || user.Status != UserStatus.Active || UserRoles.Parse(user.RolesCsv).Any(role => role != UserRoles.User))
+        {
+            return Unauthorized(new { error = "telegram_account_unavailable" });
+        }
+
+        user.LastLoginAt = _clock.UtcNow;
+        AddAudit("auth.telegram_mini_app_login", "User", user.Id, null, new { telegramUserId = identity.Id });
+        var response = await IssueAuthResponseAsync(user, cancellationToken);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            ClearChangeTracker();
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "telegram_login_retry" });
+        }
         return Ok(response);
     }
 
