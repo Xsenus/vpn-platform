@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Net.Mail;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +12,7 @@ using VpnPlatform.Api.Contracts;
 using VpnPlatform.Api.Security;
 using VpnPlatform.Application.Abstractions;
 using VpnPlatform.Application.Common;
+using VpnPlatform.Application.Services;
 using VpnPlatform.Domain.Entities;
 using VpnPlatform.Domain.Enums;
 
@@ -50,7 +52,8 @@ public class AuthController : ControllerBase
         var normalizedEmail = NormalizeEmail(request?.Email);
         var password = request?.Password ?? string.Empty;
         var displayName = NormalizeDisplayName(request?.DisplayName, normalizedEmail);
-        if (!IsValidEmail(normalizedEmail) || string.IsNullOrWhiteSpace(password) || password.Trim().Length < 8 || displayName.Length > 80)
+        if (!IsValidEmail(normalizedEmail) || normalizedEmail.EndsWith("@telegram.local", StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(password) || password.Trim().Length < 8 || displayName.Length > 80)
         {
             return BadRequest(new { error = "invalid_registration_request" });
         }
@@ -131,6 +134,111 @@ public class AuthController : ControllerBase
         var response = await IssueAuthResponseAsync(user, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
 
+        return Ok(response);
+    }
+
+    [HttpPost("telegram/mini-app")]
+    [RequestSizeLimit(16_384)]
+    [EnableRateLimiting(ApiRateLimitPolicies.AuthSensitive)]
+    public async Task<IActionResult> LoginTelegramMiniApp(
+        [FromBody] TelegramMiniAppLoginRequest request,
+        [FromServices] TelegramBotRuntimeSettingsService telegramSettings,
+        [FromServices] TelegramBotService telegramBot,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var settings = await telegramSettings.LoadAsync(cancellationToken);
+        if (!settings.Enabled || string.IsNullOrWhiteSpace(settings.BotToken) || TelegramMiniAppLaunch.NormalizeUrl(settings.WebAppUrl) is null)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "telegram_mini_app_disabled" });
+        }
+
+        var identity = TelegramMiniAppLaunch.Verify(request.InitData, settings.BotToken, _clock.UtcNow);
+        if (identity is null)
+        {
+            return Unauthorized(new { error = "invalid_telegram_launch" });
+        }
+
+        var account = await telegramBot.RegisterMiniAppUserAsync(identity, cancellationToken);
+        if (!account.IsSuccess || account.Value is null)
+        {
+            return account.IsRetryable
+                ? StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "telegram_login_retry" })
+                : Unauthorized(new { error = "telegram_account_unavailable" });
+        }
+
+        var user = await _db.Users.SingleOrDefaultAsync(x => x.Id == account.Value.UserId
+            && _db.TelegramAccounts.Any(link => link.TelegramUserId == identity.Id && link.UserId == x.Id && !link.IsBlocked), cancellationToken);
+        if (user is null || user.IsBlocked || user.Status != UserStatus.Active || UserRoles.Parse(user.RolesCsv).Any(role => role != UserRoles.User))
+        {
+            return Unauthorized(new { error = "telegram_account_unavailable" });
+        }
+
+        user.LastLoginAt = _clock.UtcNow;
+        AddAudit("auth.telegram_mini_app_login", "User", user.Id, null, new { telegramUserId = identity.Id });
+        var response = await IssueAuthResponseAsync(user, cancellationToken);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            ClearChangeTracker();
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "telegram_login_retry" });
+        }
+        return Ok(response);
+    }
+
+    [Authorize]
+    [HttpPost("telegram/web-credentials")]
+    [EnableRateLimiting(ApiRateLimitPolicies.AuthSensitive)]
+    public async Task<IActionResult> SetTelegramWebCredentials([FromBody] LoginRequest request, CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var email = NormalizeEmail(request.Email);
+        if (!IsValidEmail(email) || email.EndsWith("@telegram.local", StringComparison.Ordinal)
+            || request.Password is null || request.Password.Length > 128 || request.Password.Trim().Length < 8)
+        {
+            return BadRequest(new { error = "invalid_registration_request" });
+        }
+
+        if (ResolveUserId() is not { } userId)
+        {
+            return Unauthorized();
+        }
+        var user = await _db.Users.SingleOrDefaultAsync(x => x.Id == userId && x.AuthSource == AuthSource.Telegram
+            && x.Status == UserStatus.Active && !x.IsBlocked, cancellationToken);
+        if (user is null || !string.IsNullOrEmpty(user.PasswordHash)
+            || user.Email?.EndsWith("@telegram.local", StringComparison.Ordinal) != true
+            || UserRoles.Parse(user.RolesCsv).Any(role => role != UserRoles.User))
+        {
+            return Conflict(new { error = "telegram_web_credentials_unavailable" });
+        }
+        if (await _db.Users.AnyAsync(x => x.Email == email, cancellationToken))
+        {
+            return Conflict(new { error = "email_exists" });
+        }
+
+        user.Email = email;
+        user.EmailConfirmed = false;
+        user.PasswordHash = _passwordService.Hash(request.Password);
+        user.SessionVersion = checked(user.SessionVersion + 1);
+        AddAudit("auth.telegram_web_credentials", "User", user.Id, null, new { email });
+        var response = await IssueAuthResponseAsync(user, cancellationToken);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            ClearChangeTracker();
+            return Conflict(new { error = "telegram_web_credentials_unavailable" });
+        }
+        catch (DbUpdateException ex) when (IsUserEmailUniqueConstraintViolation(ex))
+        {
+            ClearChangeTracker();
+            return Conflict(new { error = "email_exists" });
+        }
         return Ok(response);
     }
 

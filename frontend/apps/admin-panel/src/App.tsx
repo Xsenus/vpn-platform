@@ -79,7 +79,7 @@ const TOKEN_STORAGE_KEY = 'vpn-platform-admin-token'
 const REFRESH_TOKEN_STORAGE_KEY = 'vpn-platform-admin-refresh-token'
 const ADMIN_EMAIL_STORAGE_KEY = 'vpn-platform-admin-email'
 const yookassaAllowedIps = '185.71.76.0/27,185.71.77.0/27,77.75.153.0/25,77.75.156.11,77.75.156.35,77.75.154.128/25,2a02:5180::/32'
-const paymentProviderOptions: PaymentProvider[] = ['YooKassa', 'RoboKassa', 'YooMoney', 'TelegramStars', 'CloudPayments', 'TBankAcquiring', 'Prodamus', 'Stripe', 'PayPal']
+const paymentProviderOptions: PaymentProvider[] = ['YooKassa', 'RoboKassa', 'YooMoney', 'TelegramStars', 'CloudPayments', 'TBankAcquiring', 'Prodamus', 'Stripe', 'PayPal', 'CryptoPay']
 const adminAuthRequiredMessage = 'Войдите как администратор, чтобы включить загрузку данных и действия в разделах.'
 const archivedVpnPanelReadOnlyMessage = 'Архивная VPN-панель доступна только для просмотра.'
 
@@ -184,7 +184,7 @@ const paymentProviderSetup: Record<PaymentProvider, PaymentProviderSetup> = {
     title: 'Telegram Stars',
     userName: 'Telegram Stars',
     channel: 'telegram',
-    summary: 'Работает только в Telegram-боте через invoice. На публичном сайте и в кабинете скрывается.',
+    summary: 'Приём Stars по счёту в Telegram-боте и Mini App.',
     shopIdLabel: 'Username Telegram-бота',
     shopIdPlaceholder: '@your_vpn_bot',
     secretLabel: 'Токен Telegram-бота',
@@ -196,9 +196,18 @@ const paymentProviderSetup: Record<PaymentProvider, PaymentProviderSetup> = {
     returnUrlLabel: 'Не используется для Stars',
     webhookUrlLabel: 'Webhook бота',
     extraSettingsPlaceholder: '{"status":"bot-only"}',
-    extraSettingsHint: 'Включайте только после настройки Telegram-бота и BotToken.',
+    extraSettingsHint: 'Для выставления счёта нужен настроенный Telegram-бот.',
     extraSettingsFields: [
-      { key: 'status', label: 'Статус сценария Stars', placeholder: 'bot-only', hint: 'Используется как служебная пометка, что оплата доступна только внутри Telegram-бота.', options: [{ value: 'bot-only', label: 'Только Telegram-бот' }, { value: 'invoice-flow', label: 'Telegram invoice flow (полная оплата)' }] }
+      {
+        key: 'status',
+        label: 'Выставление счетов Stars',
+        placeholder: 'bot-only',
+        hint: 'Для приёма Stars включите счета и отметьте «Включен».',
+        options: [
+          { value: 'bot-only', label: 'Счета выключены' },
+          { value: 'invoice-flow', label: 'Счета включены' }
+        ]
+      }
     ],
     allowedIps: '',
     useWebhookIpAllowList: false
@@ -307,6 +316,27 @@ const paymentProviderSetup: Record<PaymentProvider, PaymentProviderSetup> = {
     extraSettingsPlaceholder: '{}',
     extraSettingsHint: 'Для sandbox используйте https://api-m.sandbox.paypal.com.',
     extraSettingsFields: [],
+    allowedIps: '',
+    useWebhookIpAllowList: false
+  },
+  CryptoPay: {
+    title: 'Crypto Pay',
+    userName: 'Криптовалюта',
+    channel: 'web',
+    summary: 'Криптооплата на сайте через выставленный счёт Crypto Pay. Адрес API зависит от режима.',
+    shopIdLabel: 'ID приложения',
+    shopIdPlaceholder: 'ID из Crypto Pay',
+    secretLabel: 'API-токен',
+    secretPlaceholder: 'Токен выбранного режима',
+    webhookSecretLabel: '',
+    webhookSecretPlaceholder: '',
+    apiBaseUrl: '',
+    apiBaseUrlLabel: 'Crypto Pay API',
+    returnUrlLabel: 'URL возврата',
+    webhookUrlLabel: 'HTTPS URL webhook',
+    extraSettingsPlaceholder: '{}',
+    extraSettingsHint: 'Подпись webhook проверяется тем же API-токеном.',
+    extraSettingsFields: [{ key: 'acceptedAssets', label: 'Принимаемые активы', placeholder: 'USDT,TON,BTC', hint: 'Перечислите тикеры через запятую.' }],
     allowedIps: '',
     useWebhookIpAllowList: false
   }
@@ -962,6 +992,11 @@ function validateTariffForm(form: UpdateTariffPayload, featuresText = '') {
   return errors
 }
 
+function validateSupportDraft(text: string) {
+  const length = text.trim().length
+  return length === 1 || length > 4000 ? ['Введите от 2 до 4000 символов.'] : []
+}
+
 function validatePaymentProviderForm(
   form: UpsertPaymentProviderAccountPayload,
   setup: PaymentProviderSetup,
@@ -1144,8 +1179,10 @@ export function App() {
   const [supportMessages, setSupportMessages] = useState<SupportMessageDto[]>([])
   const [supportMessagesLoading, setSupportMessagesLoading] = useState(false)
   const [supportMessagesError, setSupportMessagesError] = useState('')
-  const [supportReplyText, setSupportReplyText] = useState('')
-  const [supportNoteText, setSupportNoteText] = useState('')
+  const [supportReplyDraft, setSupportReplyDraft] = useState({ text: '' })
+  const [supportNoteDraft, setSupportNoteDraft] = useState({ text: '' })
+  const supportReplyErrors = validateSupportDraft(supportReplyDraft.text)
+  const supportNoteErrors = validateSupportDraft(supportNoteDraft.text)
   const [tariffs, setTariffs] = useState<AdminTariffDto[]>([])
   const [tariffForm, setTariffForm] = useState<UpdateTariffPayload>(defaultTariffForm)
   const [tariffFeaturesText, setTariffFeaturesText] = useState('')
@@ -1388,8 +1425,8 @@ export function App() {
     setSupportMessages([])
     setSupportMessagesLoading(false)
     setSupportMessagesError('')
-    setSupportReplyText('')
-    setSupportNoteText('')
+    setSupportReplyDraft({ text: '' })
+    setSupportNoteDraft({ text: '' })
     setSelectedSupportConversationId(conversationId)
   }
 
@@ -1975,8 +2012,8 @@ export function App() {
     supportMessagesLoadInFlight.current = null
     setSupportMessagesLoading(false)
     setSupportMessagesError('')
-    setSupportReplyText('')
-    setSupportNoteText('')
+    setSupportReplyDraft({ text: '' })
+    setSupportNoteDraft({ text: '' })
     setTariffs([])
     setTariffForm(defaultTariffForm)
     setTariffFeaturesText('')
@@ -3404,7 +3441,9 @@ export function App() {
   }
 
   const handleReplySupport = async () => {
-    if (!token || !canWriteSection('support') || !selectedSupportConversationId || !supportReplyText.trim()) return
+    const submittedDraft = supportReplyDraft
+    const text = submittedDraft.text.trim()
+    if (!token || !canWriteSection('support') || !selectedSupportConversationId || !text || supportReplyErrors.length > 0) return
     const conversationId = selectedSupportConversationId
     const operationId = sessionOperationId.current
     const operationIsCurrent = () => sessionOperationId.current === operationId
@@ -3412,7 +3451,7 @@ export function App() {
     if (!conversation) return
     await runAction('support', `support-reply-${conversationId}`, async () => {
       try {
-        const result = await api.replyAdminSupportConversation(token, conversationId, supportReplyText.trim(), conversation.revision)
+        const result = await api.replyAdminSupportConversation(token, conversationId, text, conversation.revision)
         if (!operationIsCurrent()) return
         setNotice(result.status === 'queued'
           ? 'Ответ сохранен и поставлен в очередь отправки Telegram.'
@@ -3431,7 +3470,9 @@ export function App() {
         throw error
       }
       if (!operationIsCurrent()) return
-      if (selectedSupportConversationIdRef.current === conversationId) setSupportReplyText('')
+      if (selectedSupportConversationIdRef.current === conversationId) {
+        setSupportReplyDraft((current) => current === submittedDraft ? { text: '' } : current)
+      }
       await loadAll(token, adminSession, { operationId })
       if (operationIsCurrent() && selectedSupportConversationIdRef.current === conversationId) {
         await loadSupportMessages(conversationId, token, operationId)
@@ -3469,7 +3510,9 @@ export function App() {
   }
 
   const handleSupportNote = async () => {
-    if (!token || !canWriteSection('support') || !selectedSupportConversationId || !supportNoteText.trim()) return
+    const submittedDraft = supportNoteDraft
+    const text = submittedDraft.text.trim()
+    if (!token || !canWriteSection('support') || !selectedSupportConversationId || !text || supportNoteErrors.length > 0) return
     const conversationId = selectedSupportConversationId
     const operationId = sessionOperationId.current
     const operationIsCurrent = () => sessionOperationId.current === operationId
@@ -3477,7 +3520,7 @@ export function App() {
     if (!conversation) return
     await runAction('support', `support-note-${conversationId}`, async () => {
       try {
-        await api.addAdminSupportInternalNote(token, conversationId, supportNoteText.trim(), conversation.revision)
+        await api.addAdminSupportInternalNote(token, conversationId, text, conversation.revision)
       } catch (error) {
         if (!operationIsCurrent()) return
         if (error instanceof ApiClientError && error.status === 409) {
@@ -3490,7 +3533,9 @@ export function App() {
         throw error
       }
       if (!operationIsCurrent()) return
-      if (selectedSupportConversationIdRef.current === conversationId) setSupportNoteText('')
+      if (selectedSupportConversationIdRef.current === conversationId) {
+        setSupportNoteDraft((current) => current === submittedDraft ? { text: '' } : current)
+      }
       setNotice('Внутренняя заметка сохранена.')
       await loadAll(token, adminSession, { operationId })
       if (operationIsCurrent() && selectedSupportConversationIdRef.current === conversationId) {
@@ -4247,8 +4292,6 @@ export function App() {
       <SkipLink href="#admin-content" updateHash={false} />
       <div className="admin-shell">
         <nav className="admin-sidebar" aria-label="Разделы админ-панели">
-          <strong>Навигация</strong>
-          <ValidationModeBadge label="Проверочный режим" />
           <label className="admin-section-select">
             <span>Раздел</span>
             <select value={activeSection} onChange={(event) => goToAdminSection(event.target.value as AdminSectionId)}>
@@ -4286,12 +4329,11 @@ export function App() {
               </div>
             ))}
           </div>
-          <small className="muted">Опасные действия требуют подтверждения. Секреты сохраняются скрыто и не возвращаются из API.</small>
+          <small className="muted">Опасные действия требуют подтверждения. API не возвращает секреты.</small>
         </nav>
         <div id="admin-content" className="admin-main" tabIndex={-1}>
       <div className="page-intro">
         <div>
-          <p className="eyebrow">Администрирование</p>
           <h2 className="page-heading">{activeSectionLabel}</h2>
           <p className="muted no-margin-bottom">{activeSectionDescription}</p>
         </div>
@@ -4301,9 +4343,9 @@ export function App() {
           <PrimaryButton type="button" className="button-ghost" disabled={!previousAdminSection} onClick={() => previousAdminSection && goToAdminSection(previousAdminSection)}>Предыдущий</PrimaryButton>
           <PrimaryButton type="button" className="button-ghost" disabled={!nextAdminSection} onClick={() => nextAdminSection && goToAdminSection(nextAdminSection)}>Следующий</PrimaryButton>
           <ValidationModeBadge label="Внешние Telegram, оплаты, 3x-ui и VPS отключены" />
-          <PrimaryButton type="button" disabled={busy} aria-busy={busy} className="button-secondary" onClick={() => void loadAll(token)}>Обновить данные</PrimaryButton>
-          <PrimaryButton type="button" disabled={!refreshToken || busy} aria-busy={busy} className="button-secondary" onClick={() => void handleRefreshSession()}>Обновить сессию</PrimaryButton>
-          <PrimaryButton type="button" disabled={busy} aria-busy={busy} className="button-secondary" onClick={() => void handleLogout()}>Завершить сессию</PrimaryButton>
+          <PrimaryButton type="button" disabled={busy} aria-busy={busy} className="button-ghost" onClick={() => void loadAll(token)}>Обновить данные</PrimaryButton>
+          <PrimaryButton type="button" disabled={!refreshToken || busy} aria-busy={busy} className="button-ghost" onClick={() => void handleRefreshSession()}>Обновить сессию</PrimaryButton>
+          <PrimaryButton type="button" disabled={busy} aria-busy={busy} className="button-ghost" onClick={() => void handleLogout()}>Завершить сессию</PrimaryButton>
         </div>
       </div>
 
@@ -4688,8 +4730,8 @@ export function App() {
               <legend>Основные параметры</legend>
               <div className="provider-setup-note">
                 <strong>{providerFormSetup.title}</strong>
-                <span>{providerFormSetup.summary}</span>
                 <StatusBadge value={providerFormSetup.channel === 'web' ? 'Оплата на сайте' : 'Только Telegram'} />
+                <p>{providerFormSetup.summary}</p>
               </div>
               <div className="form-grid">
                 <label><span>Платежная система</span><select value={providerForm.provider} onChange={(e) => selectProviderForForm(e.target.value as PaymentProvider)}>{paymentProviderOptions.map((item) => <option key={item} value={item}>{providerSetup(item).title}</option>)}</select></label>
@@ -4702,9 +4744,9 @@ export function App() {
               <legend>Подключение и безопасность</legend>
               <div className="form-grid">
                 <label><span>{providerFormSetup.shopIdLabel}</span><input value={providerForm.shopId} onChange={(e) => updateProviderForm('shopId', e.target.value)} placeholder={providerFormSetup.shopIdPlaceholder} /></label>
-                <label><span>{providerFormSetup.apiBaseUrlLabel}</span><input value={providerForm.apiBaseUrl} onChange={(e) => updateProviderForm('apiBaseUrl', e.target.value)} placeholder={providerFormSetup.apiBaseUrl || 'https://api.provider.example'} type="url" inputMode="url" /></label>
+                {providerForm.provider !== 'CryptoPay' && <label><span>{providerFormSetup.apiBaseUrlLabel}</span><input value={providerForm.apiBaseUrl} onChange={(e) => updateProviderForm('apiBaseUrl', e.target.value)} placeholder={providerFormSetup.apiBaseUrl || 'https://api.provider.example'} type="url" inputMode="url" /></label>}
                 <SecretField configured={editingProviderAccount?.hasSecretKey} label={providerFormSetup.secretLabel} placeholder={providerFormSetup.secretPlaceholder} value={providerForm.secretKey ?? ''} onChange={(value) => updateProviderForm('secretKey', value)} />
-                <SecretField configured={editingProviderAccount?.hasWebhookSecret} label={providerFormSetup.webhookSecretLabel} placeholder={providerFormSetup.webhookSecretPlaceholder} value={providerForm.webhookSecret ?? ''} onChange={(value) => updateProviderForm('webhookSecret', value)} />
+                {providerForm.provider !== 'CryptoPay' && <SecretField configured={editingProviderAccount?.hasWebhookSecret} label={providerFormSetup.webhookSecretLabel} placeholder={providerFormSetup.webhookSecretPlaceholder} value={providerForm.webhookSecret ?? ''} onChange={(value) => updateProviderForm('webhookSecret', value)} />}
                 <label><span>{providerFormSetup.returnUrlLabel}</span><input value={providerForm.returnUrl} onChange={(e) => updateProviderForm('returnUrl', e.target.value)} placeholder="https://example.com/checkout" type="url" inputMode="url" /></label>
                 <label><span>{providerFormSetup.webhookUrlLabel}</span><input value={providerForm.webhookUrl} onChange={(e) => updateProviderForm('webhookUrl', e.target.value)} placeholder="https://api.example.com/api/webhooks/payments/provider" type="url" inputMode="url" /></label>
                 <label><span>Разрешенные IP для webhook</span><input value={providerForm.allowedWebhookIpRangesCsv} onChange={(e) => updateProviderForm('allowedWebhookIpRangesCsv', e.target.value)} placeholder="185.71.76.0/27, 185.71.77.0/27" /></label>
@@ -5387,12 +5429,14 @@ export function App() {
           {!supportMessagesLoading && !supportMessagesError && selectedSupportConversationId && supportMessages.length === 0 && <EmptyState title="Сообщений нет" description="Для выбранного обращения сообщения пока не сохранены." />}
           <div className="list-stack mt-12">{supportMessages.slice(-12).map((message) => <div key={message.id} className="list-item-vertical"><div className="card-head"><strong>{formatStatusLabel(message.direction)}{message.isInternalNote ? ' · внутренняя заметка' : ''}</strong><span className="muted">{formatDate(message.createdAt)}</span></div><div>{message.text}</div></div>)}</div>
           <form hidden={!canWriteSection('support')} className="mt-12" aria-busy={actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} onSubmit={(event) => { event.preventDefault(); void handleReplySupport() }}>
-            <label><span>Ответ пользователю</span><textarea value={supportReplyText} onChange={(e) => setSupportReplyText(e.target.value)} rows={3} placeholder="Текст ответа" /></label>
-            <PrimaryButton type="submit" disabled={!selectedSupportConversationId || !supportReplyText.trim() || actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} aria-busy={actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))}>{supportConversations.find((conversation) => conversation.id === selectedSupportConversationId)?.telegramUserId ? 'Отправить через Telegram' : 'Сохранить ответ'}</PrimaryButton>
+            <label><span>Ответ пользователю</span><textarea value={supportReplyDraft.text} onChange={(e) => setSupportReplyDraft({ text: e.target.value })} rows={3} placeholder="Текст ответа" disabled={!selectedSupportConversationId} aria-invalid={supportReplyErrors.length > 0} /></label>
+            <FormValidationSummary errors={supportReplyErrors} />
+            <PrimaryButton type="submit" disabled={!selectedSupportConversationId || !supportReplyDraft.text.trim() || supportReplyErrors.length > 0 || actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} aria-busy={actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))}>{supportConversations.find((conversation) => conversation.id === selectedSupportConversationId)?.telegramUserId ? 'Отправить через Telegram' : 'Сохранить ответ'}</PrimaryButton>
           </form>
           <form hidden={!canWriteSection('support')} className="mt-12" aria-busy={actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} onSubmit={(event) => { event.preventDefault(); void handleSupportNote() }}>
-            <label><span>Внутренняя заметка</span><textarea value={supportNoteText} onChange={(e) => setSupportNoteText(e.target.value)} rows={2} placeholder="Видно только администраторам" /></label>
-            <PrimaryButton type="submit" disabled={!selectedSupportConversationId || !supportNoteText.trim() || actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} aria-busy={actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} className="button-secondary">Добавить заметку</PrimaryButton>
+            <label><span>Внутренняя заметка</span><textarea value={supportNoteDraft.text} onChange={(e) => setSupportNoteDraft({ text: e.target.value })} rows={2} placeholder="Видно только администраторам" disabled={!selectedSupportConversationId} aria-invalid={supportNoteErrors.length > 0} /></label>
+            <FormValidationSummary errors={supportNoteErrors} />
+            <PrimaryButton type="submit" disabled={!selectedSupportConversationId || !supportNoteDraft.text.trim() || supportNoteErrors.length > 0 || actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} aria-busy={actionBusyResourceKeys.has(supportActionResourceKey(selectedSupportConversationId))} className="button-secondary">Добавить заметку</PrimaryButton>
           </form>
         </Card>
       </div>

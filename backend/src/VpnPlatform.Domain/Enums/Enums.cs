@@ -17,7 +17,8 @@ public enum PaymentProvider
     TBankAcquiring = 5,
     Prodamus = 6,
     Stripe = 7,
-    PayPal = 8
+    PayPal = 8,
+    CryptoPay = 9
 }
 
 public enum PaymentProviderMode { Disabled = 0, Sandbox = 1, Production = 2 }

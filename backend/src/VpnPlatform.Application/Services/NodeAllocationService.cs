@@ -64,6 +64,11 @@ public class NodeAllocationService
             return selected;
         }
 
+        if (nodeGroupHints.Length > 0)
+        {
+            throw new InvalidOperationException(NoAvailableNodeError);
+        }
+
         // A panel already represented by a node must use that node's allocation rules.
         var panelQuery = _db.VpnPanels
             .Where(x =>

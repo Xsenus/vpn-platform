@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
 using VpnPlatform.Application.Abstractions;
 using VpnPlatform.Application.DTOs;
 using VpnPlatform.Application.Services;
@@ -229,6 +230,93 @@ public class TelegramBotPurchaseFlowTests
         Assert.Equal(1, await db.TelegramBotPayments.CountAsync(x => x.TelegramPaymentChargeId == "sqlite-tg-charge-1"));
         Assert.Equal(1, await db.TelegramBotNotifications.CountAsync(x => x.Type == "subscription_activated" && x.TelegramUserId == 777777));
         Assert.Contains(await db.TelegramBotUpdates.ToListAsync(), x => x.UpdateId == 396 && x.IsProcessed);
+    }
+
+    [Fact]
+    public async Task Mini_App_Stars_Uses_Configured_Xtr_Amount_And_Reuses_Invoice_On_Sqlite()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = CreateSqliteDbContext(connection);
+        await db.Database.EnsureCreatedAsync();
+        var tariff = await SeedCatalogAndProvidersAsync(db);
+        await EnableTelegramStarsAsync(db);
+        var invoiceProvider = new RecordingInvoiceProvider();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["TelegramBot:Enabled"] = "true",
+            ["TelegramBot:WebAppUrl"] = "https://cabinet.example.test/telegram",
+            ["TelegramBot:UseTestEnvironment"] = "true",
+            ["TelegramBot:StarsPrices:monthly"] = "190"
+        }).Build();
+        var settings = new TelegramBotRuntimeSettingsService(db, configuration, new TestSecretProtector());
+        var service = CreateBot(db, invoiceProvider: invoiceProvider, runtimeSettings: settings, starsPricing: new TelegramStarsPricing(db, configuration));
+        var headers = new Dictionary<string, string>();
+        await service.ProcessUpdateAsync(Update(400, "/start"), headers, null);
+        await service.ProcessUpdateAsync(CallbackUpdate(401, "register_tg"), headers, null);
+
+        var orders = new OrderService(db, new FixedClock());
+        var user = await db.Users.SingleAsync();
+        var legacyCommand = new CreateOrderCommand(user.Id, tariff.Id, OrderType.NewSubscription, ChannelType.Telegram, PaymentProvider.YooKassa, null, true);
+        var legacy = await orders.CreateOrderAsync(legacyCommand);
+        var catalog = await service.ProcessUpdateAsync(Update(406, "/tariffs"), headers, null);
+        Assert.Contains("190 Stars", catalog.Value!.ResponseText);
+        var botCheckout = await service.ProcessUpdateAsync(CallbackUpdate(407, $"confirm_order:{tariff.Id}"), headers, null);
+        Assert.Contains("Telegram Stars", botCheckout.Value!.ReplyMarkupJson);
+        Assert.DoesNotContain("YooKassa", botCheckout.Value!.ReplyMarkupJson);
+        var starsCommand = legacyCommand with { PaymentProvider = PaymentProvider.TelegramStars, TelegramStarsPrice = 190 };
+        var order = await orders.CreateOrderAsync(starsCommand);
+        Assert.True(order.IsSuccess, order.Error);
+        Assert.NotEqual(legacy.Value!.Id, order.Value!.Id);
+        Assert.Equal("XTR", order.Value.Currency);
+        Assert.Equal(190m, order.Value.Amount);
+        var duplicate = await orders.CreateOrderAsync(starsCommand with { TelegramStarsPrice = 200 });
+        Assert.Equal(order.Value.Id, duplicate.Value!.Id);
+        Assert.Equal(190m, duplicate.Value.Amount);
+        Assert.False((await orders.SelectPaymentProviderAsync(order.Value.Id, user.Id, PaymentProvider.YooKassa)).IsSuccess);
+
+        var invoice = await service.PrepareMiniAppInvoiceAsync(user.Id, order.Value.Id, default);
+        var repeated = await service.PrepareMiniAppInvoiceAsync(user.Id, order.Value.Id, default);
+        Assert.True(invoice.IsSuccess, invoice.Error);
+        Assert.Equal(invoice.Value, repeated.Value);
+        Assert.Equal(1, invoiceProvider.CreateCalls);
+        Assert.False((await service.PrepareMiniAppInvoiceAsync(Guid.NewGuid(), order.Value.Id, default)).IsSuccess);
+        var attempt = await db.Payments.SingleAsync();
+        Assert.Equal(190m, attempt.Amount);
+        Assert.Equal(PaymentProviderMode.Sandbox, attempt.ProviderMode);
+        var wrongAmount = await service.ProcessUpdateAsync(PreCheckoutUpdate(402, attempt.Id, 490, "XTR"), headers, null);
+        var correctAmount = await service.ProcessUpdateAsync(PreCheckoutUpdate(403, attempt.Id, 190, "XTR"), headers, null);
+        Assert.False(wrongAmount.Value!.PreCheckoutOk);
+        Assert.True(correctAmount.Value!.PreCheckoutOk);
+        var paid = await service.ProcessUpdateAsync(SuccessfulPaymentUpdate(404, attempt.Id, "mini-app-charge", amount: 190), headers, null);
+        await service.ProcessUpdateAsync(SuccessfulPaymentUpdate(405, attempt.Id, "mini-app-charge", amount: 190), headers, null);
+        Assert.True(paid.IsSuccess, paid.Error);
+        Assert.Equal(OrderStatus.Completed, (await db.Orders.SingleAsync(row => row.Id == order.Value.Id)).Status);
+        var subscription = await db.Subscriptions.AsNoTracking().SingleAsync();
+        var access = await db.AccessCredentials.AsNoTracking().SingleAsync();
+        var renewal = await orders.CreateOrderAsync(starsCommand with
+        {
+            Type = OrderType.Renewal,
+            IsFirstPurchase = false,
+            RenewalSubscriptionId = subscription.Id
+        });
+        Assert.True(renewal.IsSuccess, renewal.Error);
+        var renewalInvoice = await service.PrepareMiniAppInvoiceAsync(user.Id, renewal.Value!.Id, default);
+        Assert.True(renewalInvoice.IsSuccess, renewalInvoice.Error);
+        Assert.Equal(190m, renewalInvoice.Value!.Amount);
+        var renewalAttempt = await db.Payments.SingleAsync(row => row.OrderId == renewal.Value.Id);
+        var renewalCheckout = await service.ProcessUpdateAsync(PreCheckoutUpdate(409, renewalAttempt.Id, 190, "XTR"), headers, null);
+        Assert.True(renewalCheckout.Value!.PreCheckoutOk);
+        var renewed = await service.ProcessUpdateAsync(SuccessfulPaymentUpdate(410, renewalAttempt.Id, "mini-app-renewal-charge", amount: 190), headers, null);
+        await service.ProcessUpdateAsync(SuccessfulPaymentUpdate(411, renewalAttempt.Id, "mini-app-renewal-charge", amount: 190), headers, null);
+        Assert.True(renewed.IsSuccess, renewed.Error);
+        var extendedSubscription = await db.Subscriptions.AsNoTracking().SingleAsync();
+        Assert.Equal(subscription.Id, extendedSubscription.Id);
+        Assert.Equal(subscription.EndAt.AddDays(tariff.DurationDays), extendedSubscription.EndAt);
+        Assert.Equal(1, extendedSubscription.RenewalCount);
+        Assert.Equal(access.Id, (await db.AccessCredentials.AsNoTracking().SingleAsync()).Id);
+        var support = await service.ProcessUpdateAsync(Update(408, "/paysupport"), headers, null);
+        Assert.Contains("сообщение для поддержки", support.Value!.ResponseText);
     }
 
     [Fact]
@@ -1284,7 +1372,9 @@ public class TelegramBotPurchaseFlowTests
     private static TelegramBotService CreateBot(
         ApplicationDbContext db,
         IReadOnlyCollection<IPaymentProvider>? paymentProviders = null,
-        ITelegramInvoiceProvider? invoiceProvider = null)
+        ITelegramInvoiceProvider? invoiceProvider = null,
+        TelegramBotRuntimeSettingsService? runtimeSettings = null,
+        TelegramStarsPricing? starsPricing = null)
     {
         var clock = new FixedClock();
         var orderService = new OrderService(db, clock);
@@ -1298,7 +1388,8 @@ public class TelegramBotPurchaseFlowTests
         var paymentFactory = new PaymentProviderFactory(providers);
         var subscriptionService = new SubscriptionService(db, clock, new NodeAllocationService(db), new TestVpnProviderFactory());
         var orchestrator = new PaymentOrchestrator(db, paymentFactory, Array.Empty<IPaymentWebhookVerifier>(), providerAccounts, subscriptionService, clock);
-        return new TelegramBotService(db, clock, orderService, orchestrator, subscriptionService, invoiceProvider);
+        return new TelegramBotService(db, clock, orderService, orchestrator, subscriptionService, invoiceProvider,
+            runtimeSettings: runtimeSettings, starsPricing: starsPricing);
     }
 
     private static ApplicationDbContext CreateDbContext()
@@ -1511,7 +1602,8 @@ public class TelegramBotPurchaseFlowTests
         public Task<TelegramInvoiceResult> CreateInvoiceAsync(TelegramInvoiceRequest request, CancellationToken cancellationToken)
         {
             CreateCalls++;
-            return Task.FromResult(new TelegramInvoiceResult(request.Payload, rawResponse ?? "{\"ok\":true}"));
+            return Task.FromResult(new TelegramInvoiceResult(request.Payload, rawResponse ?? "{\"ok\":true}",
+                request.ReturnLink ? "https://t.me/$mini-app-invoice" : null));
         }
 
         public Task AnswerPreCheckoutQueryAsync(string preCheckoutQueryId, bool ok, string? errorMessage, CancellationToken cancellationToken) => Task.CompletedTask;

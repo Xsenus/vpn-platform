@@ -19,7 +19,10 @@ public static class PaymentProviderConfigurationRules
         => provider == PaymentProvider.TelegramStars;
 
     public static bool SupportsManualRecheck(PaymentProvider provider)
-        => provider is PaymentProvider.YooKassa or PaymentProvider.TBankAcquiring or PaymentProvider.Stripe or PaymentProvider.PayPal;
+        => provider is PaymentProvider.YooKassa or PaymentProvider.TBankAcquiring or PaymentProvider.Stripe or PaymentProvider.PayPal or PaymentProvider.CryptoPay;
+
+    public static string CryptoPayApiBaseUrl(PaymentProviderMode mode)
+        => mode == PaymentProviderMode.Sandbox ? "https://testnet-pay.crypt.bot/api" : "https://pay.crypt.bot/api";
 
     public static bool SupportsRefund(PaymentProvider provider)
         => provider is PaymentProvider.YooKassa or PaymentProvider.TBankAcquiring or PaymentProvider.Stripe or PaymentProvider.PayPal;
@@ -135,6 +138,9 @@ public static class PaymentProviderConfigurationRules
                     issues.Add(new("secret_missing", $"Для {operationName} PayPal нужен Client secret."));
                 }
                 break;
+            case PaymentProvider.CryptoPay when !hasSecret:
+                issues.Add(new("secret_missing", "Для перепроверки Crypto Pay нужен API-токен."));
+                break;
         }
 
         return issues;
@@ -183,6 +189,14 @@ public static class PaymentProviderConfigurationRules
             return "Для рабочего режима оплаты нужен защищённый секретный ключ.";
         }
 
+        if (account.Provider == PaymentProvider.CryptoPay)
+        {
+            if (string.IsNullOrWhiteSpace(account.SecretKeyProtected)) return "Укажите API-токен Crypto Pay для выбранного режима.";
+            if (account.ApiBaseUrl.TrimEnd('/') != CryptoPayApiBaseUrl(account.Mode)) return "Адрес API Crypto Pay должен соответствовать выбранному режиму.";
+            if (!Uri.TryCreate(account.WebhookUrl, UriKind.Absolute, out var webhook) || webhook.Scheme != Uri.UriSchemeHttps)
+                return "Для Crypto Pay нужен публичный HTTPS URL webhook.";
+        }
+
         if (account.Provider == PaymentProvider.CloudPayments && string.IsNullOrWhiteSpace(ReadExtraSetting(account.ExtraSettingsJson, "hostedCheckoutUrl")))
         {
             return "Для CloudPayments укажите ExtraSettingsJson.hostedCheckoutUrl со страницей виджета магазина.";
@@ -208,6 +222,10 @@ public static class PaymentProviderConfigurationRules
 
     public static string? GetBotCheckoutConfigurationIssue(PaymentProviderAccount account)
     {
+        if (account.Provider == PaymentProvider.CryptoPay)
+        {
+            return "Криптооплата доступна через веб-кассу.";
+        }
         if (account.Provider != PaymentProvider.TelegramStars)
         {
             return GetCheckoutConfigurationIssue(account);

@@ -381,6 +381,21 @@ async function mockCabinetApi(page: Page) {
       return
     }
 
+    if (method === 'POST' && path === '/api/auth/telegram/mini-app') {
+      await fulfillJson(route, authResponse())
+      return
+    }
+
+    if (method === 'GET' && path === '/api/me/telegram/mini-app/tariffs') {
+      await fulfillJson(route, [{ id: 'telegram-monthly', name: 'Telegram на месяц', description: 'VPN-доступ', durationDays: 30, stars: 190 }])
+      return
+    }
+
+    if (method === 'POST' && path === '/api/me/telegram/mini-app/invoice') {
+      await fulfillJson(route, { orderId: 'mini-app-order', amount: 190, currency: 'XTR', invoiceUrl: 'https://t.me/$mini-app-invoice' })
+      return
+    }
+
     if (method === 'POST' && path === '/api/auth/refresh') {
       if (refreshFailureStatus !== null) {
         await fulfillJson(route, { error: 'invalid_refresh_token' }, refreshFailureStatus)
@@ -908,6 +923,56 @@ async function seedCabinetSession(page: Page, accessToken: string, refreshToken:
     sessionStorage.setItem('vpn-platform-cabinet-refresh-token', refresh)
   }, { accessToken, refreshToken })
 }
+
+test('Telegram Mini App opens the existing cabinet without using a browser session', async ({ page }) => {
+  const api = await mockCabinetApi(page)
+  await seedCabinetSession(page, 'access-token-existing-web', 'refresh-token-existing-web')
+  await page.addInitScript(() => {
+    Object.assign(window, { Telegram: { WebApp: {
+      initData: 'auth_date=1&hash=signed-for-test', ready() {}, expand() {},
+      openInvoice(url: string, callback: (status: string) => void) {
+        Object.assign(window, { openedTestInvoice: url })
+        callback('pending')
+      }
+    } } })
+  })
+  await page.goto('/telegram')
+  await expect(page.getByRole('heading', { name: 'Вход через Telegram' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Вход в личный кабинет' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Войти через Telegram' }).click()
+  await expect(page.getByText('Вход через Telegram выполнен.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'VPN-ключи' })).toBeVisible()
+  expect(api.getLastRequest('/api/auth/telegram/mini-app')?.body).toEqual({ initData: 'auth_date=1&hash=signed-for-test' })
+  expect(api.getRequestCount('/api/auth/telegram/mini-app', 'POST')).toBe(1)
+  expect(await page.evaluate(() => sessionStorage.getItem('vpn-platform-cabinet-token'))).toBe('access-token-existing-web')
+  await page.getByRole('button', { name: 'Купить за 190 Stars' }).click()
+  await expect(page.getByText('Счёт закрыт. Статус заказа обновится после подтверждения Telegram.')).toBeVisible()
+  expect(api.getLastRequest('/api/me/telegram/mini-app/invoice')?.body).toEqual({ tariffId: 'telegram-monthly' })
+  expect(await page.evaluate(() => Reflect.get(window, 'openedTestInvoice'))).toBe('https://t.me/$mini-app-invoice')
+  await page.getByRole('button', { name: 'Продлить за Stars' }).click()
+  await expect(page.getByText('Счёт закрыт. Статус заказа обновится после подтверждения Telegram.')).toBeVisible()
+  expect(api.getRequestCount('/api/me/telegram/mini-app/invoice', 'POST')).toBe(2)
+  expect(api.getLastRequest('/api/me/telegram/mini-app/invoice')?.body).toEqual({
+    tariffId: subscription.tariffId,
+    subscriptionId: subscription.id
+  })
+  expect(api.getRequestCount('/api/public/payments/providers', 'GET')).toBe(0)
+  await expect(page.getByRole('link', { name: 'Тарифы', exact: true })).toHaveAttribute('href', '#telegram-tariffs')
+  await expect(page.getByRole('link', { name: 'Помощь', exact: true })).toHaveAttribute('href', '#user-help')
+})
+
+test('cabinet registration leaves the optional name empty for a long valid email', async ({ page }) => {
+  await mockCabinetApi(page)
+  await page.goto('/')
+  await page.getByRole('tab', { name: 'Регистрация' }).click()
+  const authPanel = page.locator('#cabinet-auth-panel')
+  const email = `${'a'.repeat(55)}@${'b'.repeat(35)}.example.test`
+  await authPanel.getByLabel('Email').fill(email)
+  await authPanel.getByRole('textbox', { name: 'Пароль', exact: true }).fill('Password123!')
+  const registration = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/auth/register')
+  await authPanel.getByRole('button', { name: 'Зарегистрироваться' }).click()
+  expect((await registration).postDataJSON()).toMatchObject({ email, displayName: '' })
+})
 
 test('cabinet auth hides private dashboard until the profile is loaded', async ({ page }) => {
   const api = await mockCabinetApi(page)
@@ -1496,9 +1561,9 @@ test('cabinet keeps the selected support thread when an older request finishes l
 
   await expect(page.getByRole('button', { name: /Первая переписка/ })).toBeVisible()
   await expect.poll(() => api.getRequestCount('/api/me/support/conversations/support-first/messages')).toBe(1)
-  await page.getByLabel('Ответ').fill('Черновик первой переписки')
+  await page.getByRole('textbox', { name: 'Ответ', exact: true }).fill('Черновик первой переписки')
   await page.getByRole('button', { name: /Вторая переписка/ }).click()
-  await expect(page.getByLabel('Ответ')).toHaveValue('')
+  await expect(page.getByRole('textbox', { name: 'Ответ', exact: true })).toHaveValue('')
   await expect(page.getByText('Ответ второй переписки', { exact: true })).toBeVisible()
 
   api.releaseSupportMessages()
@@ -1519,7 +1584,7 @@ test('cabinet logout invalidates delayed support data and clears private drafts'
   await page.getByLabel('Связанный заказ').selectOption(paidOrder.id)
   await page.getByLabel('Связанная подписка').selectOption(subscription.id)
   await page.getByLabel('Сообщение').fill('Приватный текст старого пользователя')
-  await page.getByLabel('Ответ').fill('Приватный ответ старого пользователя')
+  await page.getByRole('textbox', { name: 'Ответ', exact: true }).fill('Приватный ответ старого пользователя')
 
   api.delaySupportMessages('support-second')
   await page.getByRole('button', { name: /Вторая переписка/ }).click()
@@ -1539,20 +1604,42 @@ test('cabinet logout invalidates delayed support data and clears private drafts'
   await expect(page.getByLabel('Связанный заказ')).toHaveValue('')
   await expect(page.getByLabel('Связанная подписка')).toHaveValue('')
   await expect(page.getByLabel('Сообщение')).toHaveValue('')
-  await expect(page.getByLabel('Ответ')).toHaveValue('')
+  await expect(page.getByRole('textbox', { name: 'Ответ', exact: true })).toHaveValue('')
 })
 
-test('cabinet keeps a newer support draft and rejects duplicate creation', async ({ page }) => {
+test('cabinet shows support creation errors next to the saved draft and prevents duplicate requests', async ({ page }) => {
   const api = await mockCabinetApi(page)
   api.delayNextSupportCreateRequest()
   await seedCabinetSession(page, 'access-token-support-create', 'refresh-token-support-create')
 
   await page.goto('/')
   await expect(page.getByText(user.email, { exact: true })).toBeVisible()
-  await page.getByLabel('Тема').fill('Исходная тема обращения')
-  await page.getByLabel('Сообщение').fill('Исходный текст обращения')
+  const supportForm = page.getByRole('form', { name: 'Создание обращения' })
+  const topic = supportForm.getByLabel('Тема')
+  const message = supportForm.getByLabel('Сообщение')
+  const createButton = supportForm.getByRole('button', { name: 'Создать обращение' })
+  await expect(createButton).toBeDisabled()
+  await expect(supportForm.getByText('Тема — от 4 символов, сообщение — от 10.')).toBeVisible()
+  await topic.fill('Исходная тема обращения')
+  await message.fill('Исходный текст обращения')
 
-  const createButton = page.getByRole('button', { name: 'Создать обращение' })
+  const supportUrl = '**/api/me/support/conversations'
+  const failCreation = async (route: Route) => {
+    if (route.request().method() === 'POST') {
+      await fulfillJson(route, { error: 'support_temporarily_unavailable' }, 503)
+      return
+    }
+    await route.fallback()
+  }
+  await page.route(supportUrl, failCreation)
+  await createButton.click()
+  const error = supportForm.getByRole('alert')
+  await expect(error).toContainText('Не удалось выполнить запрос. Попробуйте еще раз.')
+  await expect(error).toBeInViewport()
+  await expect(topic).toHaveValue('Исходная тема обращения')
+  await expect(message).toHaveValue('Исходный текст обращения')
+  await page.unroute(supportUrl, failCreation)
+
   await createButton.evaluate((button) => {
     const form = (button as HTMLButtonElement).form
     form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
@@ -1560,13 +1647,15 @@ test('cabinet keeps a newer support draft and rejects duplicate creation', async
   })
   await expect.poll(() => api.getRequestCount('/api/me/support/conversations', 'POST')).toBe(1)
 
-  await page.getByLabel('Тема').fill('Новый черновик после отправки')
-  await page.getByLabel('Сообщение').fill('Новый текст не должен исчезнуть')
+  await topic.fill('Новый черновик после отправки')
+  await message.fill('Новый текст не должен исчезнуть')
   api.releaseSupportCreateRequest()
 
   await expect(page.getByRole('button', { name: /Исходная тема обращения/ })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Тема' })).toHaveValue('Новый черновик после отправки')
-  await expect(page.getByLabel('Сообщение')).toHaveValue('Новый текст не должен исчезнуть')
+  await expect(error).toHaveCount(0)
+  await expect(topic).toHaveValue('Новый черновик после отправки')
+  await expect(message).toHaveValue('Новый текст не должен исчезнуть')
+  await expect(page.getByRole('form', { name: 'Ответ в поддержку' }).getByText('Ответ — от 2 символов.')).toBeVisible()
   expect(api.getRequestCount('/api/me/support/conversations', 'POST')).toBe(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 })
@@ -1953,7 +2042,7 @@ test('cabinet covers register, login, payments, subscription access and support'
   await expect(page.getByRole('button', { name: /Не вижу продление/ })).toBeVisible()
   await expect(page.getByText('Оплата создана, хочу проверить статус подписки и доступ.')).toBeVisible()
 
-  await page.getByLabel('Ответ').fill('Дополняю обращение из E2E.')
+  await page.getByRole('textbox', { name: 'Ответ', exact: true }).fill('Дополняю обращение из E2E.')
   await page.getByRole('button', { name: 'Отправить' }).click()
   await expect(page.getByText('Сообщение отправлено в поддержку.')).toBeVisible()
   await expect(page.getByText('Дополняю обращение из E2E.')).toBeVisible()

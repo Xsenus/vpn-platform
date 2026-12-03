@@ -152,7 +152,8 @@ public class PaymentProviderAccountService
             IsEnabled = command.IsEnabled,
             IsDefault = command.IsDefault,
             ShopId = shopId,
-            ApiBaseUrl = string.IsNullOrWhiteSpace(apiBaseUrl) ? DefaultApiBaseUrl(command.Provider) : apiBaseUrl.TrimEnd('/'),
+            ApiBaseUrl = command.Provider == PaymentProvider.CryptoPay ? PaymentProviderConfigurationRules.CryptoPayApiBaseUrl(command.Mode)
+                : string.IsNullOrWhiteSpace(apiBaseUrl) ? DefaultApiBaseUrl(command.Provider) : apiBaseUrl.TrimEnd('/'),
             ReturnUrl = returnUrl,
             WebhookUrl = webhookUrl,
             UseWebhookIpAllowList = command.UseWebhookIpAllowList,
@@ -516,6 +517,7 @@ public class PaymentProviderAccountService
         var production = account.Mode == PaymentProviderMode.Production;
         var webCheckout = PaymentProviderConfigurationRules.SupportsWebCheckout(account.Provider);
         var telegramStars = account.Provider == PaymentProvider.TelegramStars;
+        var cryptoPay = account.Provider == PaymentProvider.CryptoPay;
         var webhookSecretRequired = production && account.Provider is PaymentProvider.RoboKassa or PaymentProvider.YooMoney or PaymentProvider.Stripe or PaymentProvider.PayPal or PaymentProvider.Prodamus;
         var hostedCheckoutUrl = PaymentProviderConfigurationRules.ReadExtraSetting(account.ExtraSettingsJson, "hostedCheckoutUrl");
 
@@ -524,12 +526,19 @@ public class PaymentProviderAccountService
             Field("enabled", "Аккаунт включен", true, account.IsEnabled, "Включите аккаунт, иначе пользователи не увидят способ оплаты."),
             Field("mode", "Проверочный или рабочий режим", true, account.Mode != PaymentProviderMode.Disabled, "Выберите проверочный или рабочий режим."),
             Field("shopId", telegramStars ? "Username Telegram-бота" : "ShopId / ID мерчанта", webCheckout || telegramStars, !string.IsNullOrWhiteSpace(account.ShopId), telegramStars ? "Укажите username Telegram-бота для оплаты Stars." : "Укажите идентификатор магазина или мерчанта."),
-            Field("secretKey", "Секретный ключ", production && webCheckout, !string.IsNullOrWhiteSpace(account.SecretKeyProtected), "Для рабочего режима нужен защищённый секретный ключ."),
+            Field("secretKey", cryptoPay ? "API-токен Crypto Pay" : "Секретный ключ", cryptoPay || production && webCheckout, !string.IsNullOrWhiteSpace(account.SecretKeyProtected), "Укажите защищённый ключ выбранного режима."),
             Field("webhookSecret", "Секрет webhook", webhookSecretRequired, !string.IsNullOrWhiteSpace(account.WebhookSecretProtected), "Для рабочих уведомлений нужен секрет webhook."),
             Field("apiBaseUrl", "Базовый URL API", webCheckout && account.Provider != PaymentProvider.CloudPayments, !string.IsNullOrWhiteSpace(account.ApiBaseUrl), "Укажите URL API провайдера."),
             Field("hostedCheckoutUrl", "URL виджета CloudPayments", account.Provider == PaymentProvider.CloudPayments, !string.IsNullOrWhiteSpace(hostedCheckoutUrl), "В ExtraSettingsJson нужен hostedCheckoutUrl со страницей виджета."),
             Field("telegramBotFlow", "Сценарий оплаты Telegram", account.Provider == PaymentProvider.TelegramStars, PaymentProviderConfigurationRules.IsBotCheckoutConfigured(account), "Настройте Telegram-бота и сценарий выставления счёта.")
         };
+
+        if (cryptoPay)
+        {
+            fields.Add(Field("webhookUrl", "Webhook Crypto Pay", true,
+                Uri.TryCreate(account.WebhookUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps,
+                "Укажите публичный HTTPS URL webhook."));
+        }
 
         return fields.Where(x => x.Required || x.Configured).ToArray();
     }

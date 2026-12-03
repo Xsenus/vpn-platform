@@ -1,6 +1,6 @@
 # VPN Platform
 
-VPN Platform - монорепозиторий платформы для продажи VPN-подписок через публичный сайт, личный кабинет, админку и Telegram-бота.
+VPN Platform — монорепозиторий платформы для продажи VPN-подписок через публичный сайт, личный кабинет, админку, Telegram-бота и Mini App.
 
 Платформа решает полный продуктовый сценарий:
 
@@ -14,6 +14,8 @@ VPN Platform - монорепозиторий платформы для прод
 Changelog: [CHANGELOG.md](CHANGELOG.md).
 Финальный runbook запуска, проверки и deploy: [docs/final-runbook.md](docs/final-runbook.md).
 Release decision: [docs/release-decision.md](docs/release-decision.md).
+
+Релиз `2026-12-03-telegram-mini-app` (`0.757.0`) включает вход в Mini App, оплату Stars и веб-оплату через Crypto Pay. [Настройка Telegram](docs/telegram-bot-setup.md)
 Production readiness gate: [docs/production-readiness-gate.md](docs/production-readiness-gate.md).
 VPS production smoke: [docs/vps-production-smoke.md](docs/vps-production-smoke.md).
 Staging smoke checklist: [docs/staging-smoke-checklist.md](docs/staging-smoke-checklist.md).
@@ -371,8 +373,8 @@ VPN-выдача поддерживает sandbox-режим и интеграц
 - active provisioning блокирует archive, worker не claim-ит legacy очередь архивного узла, recovery сохраняет terminal status, а historical run не показывает mutation controls;
 - занятая емкость, активная подписка/VPN-доступ или migration блокируют server archive; capacity reserve принимает только operational node, а каждая capacity mutation повышает revision;
 - завершение обслуживания оставляет VPN-сервер в `Draining` с закрытым набором до отдельной команды оператора, а мобильный hero переносит только целые слова;
-- changelog, финальный runbook, release decision, roadmap, продуктовый UI-roadmap и журнал ошибок синхронизированы с разделом "Что нового": `2026-08-31-production-vpn-panel-smoke`, версия `0.756.0`;
-- полный integration audit после `fetch --all --prune --tags` подтвердил единственную ветку `main`, отсутствие открытых PR и невлитых рабочих веток; fresh SQLite smoke проверяет актуальную revision и fail-closed архивирование сервера с активной VPN-емкостью;
+- проверка интеграции от 2026-08-31 и подтверждение реальной 3x-ui относятся к релизу `2026-08-31-production-vpn-panel-smoke`, версия `0.756.0`;
+- полный integration audit от 2026-08-31 подтвердил синхронизацию `main` после `fetch --all --prune --tags`. Fresh SQLite smoke проверил актуальную revision и запрет архивирования сервера с активными VPN-подключениями.
 - production admin на VPS подтвержден: preflight `10/10`, все `17/17` разделов, login/logout и admin API прошли без JS errors и post-login 401/403; sanitized evidence хранится в `docs/evidence`;
 - развернутый production API подключен к реальному 3x-ui по write-only bearer token: application health-check и sync одного active inbound подтверждены sanitized evidence; node/order/client issuance остаётся открытой;
 - production deploy fail-fast проверяет SMTP до upload; ручной запуск с `allow_disabled_email` явно включает временный degraded mode, в котором password reset и email delivery недоступны;

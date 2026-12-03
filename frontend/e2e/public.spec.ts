@@ -692,6 +692,19 @@ test('public checkout and auth reject malformed success DTOs without persisting 
   expect(pageErrors).toEqual([])
 })
 
+test('public registration leaves the optional name empty for a long valid email', async ({ page }) => {
+  await mockPublicApi(page)
+  await page.goto('/account')
+  await page.getByRole('tab', { name: 'Регистрация' }).click()
+  const authPanel = page.locator('#public-auth-panel')
+  const email = `${'a'.repeat(55)}@${'b'.repeat(35)}.example.test`
+  await authPanel.getByLabel('Email').fill(email)
+  await authPanel.getByRole('textbox', { name: 'Пароль', exact: true }).fill('Password123!')
+  const registration = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/auth/register')
+  await authPanel.getByRole('button', { name: 'Создать аккаунт' }).click()
+  expect((await registration).postDataJSON()).toMatchObject({ email, displayName: '' })
+})
+
 test('public checkout ignores duplicate clicks and completion after leaving tariffs', async ({ page }) => {
   const api = await mockPublicApi(page)
   api.holdNextCheckout()
@@ -734,8 +747,22 @@ test('public account actions are single-flight and preserve newer reset input', 
 
   await resetCard.getByRole('textbox', { name: 'Код сброса', exact: true }).fill('manual-reset-token')
   await resetCard.getByRole('textbox', { name: 'Новый пароль', exact: true }).fill('OriginalPassword123!')
-  api.delayNextResetPassword()
   const resetButton = resetCard.getByRole('button', { name: 'Изменить пароль' })
+  const resetUrl = '**/api/auth/reset-password'
+  const rejectReset = async (route: Route) => {
+    if (route.request().method() === 'POST') {
+      await fulfillJson(route, { error: 'invalid_or_expired_reset_token' }, 400)
+      return
+    }
+    await route.fallback()
+  }
+  await page.route(resetUrl, rejectReset)
+  await resetButton.click()
+  await expect(page.getByRole('alert')).toContainText('Код сброса неверный или уже истек.')
+  await expect(page.getByText('Если аккаунт существует, инструкция по сбросу пароля поставлена в очередь отправки.')).toHaveCount(0)
+  await page.unroute(resetUrl, rejectReset)
+
+  api.delayNextResetPassword()
   await resetButton.evaluate((button) => {
     const form = (button as HTMLButtonElement).form
     form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
@@ -745,6 +772,7 @@ test('public account actions are single-flight and preserve newer reset input', 
   await resetCard.getByRole('textbox', { name: 'Новый пароль', exact: true }).fill('NewerPassword123!')
   api.releaseResetPassword()
   await expect(page.getByText('Пароль изменён. Войдите с новым паролем.')).toBeVisible()
+  await expect(resetCard.getByRole('textbox', { name: 'Код сброса', exact: true })).toHaveValue('')
   await expect(resetCard.getByRole('textbox', { name: 'Новый пароль', exact: true })).toHaveValue('NewerPassword123!')
 
   const authPanel = page.locator('#public-auth-panel')

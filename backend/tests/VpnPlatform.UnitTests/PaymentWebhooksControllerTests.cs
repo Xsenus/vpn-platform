@@ -1,8 +1,13 @@
 using System.Net;
 using System.Text;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using VpnPlatform.Api.Controllers.Webhooks;
+using VpnPlatform.Api.Security;
 using VpnPlatform.Application.Abstractions;
 using VpnPlatform.Application.Common;
 using VpnPlatform.Domain.Enums;
@@ -12,6 +17,41 @@ namespace VpnPlatform.UnitTests;
 
 public class PaymentWebhooksControllerTests
 {
+    [Theory]
+    [InlineData("yoomoney", PaymentProvider.YooMoney, "label=fixture%2Dpayment&amount=299.00&currency=643")]
+    [InlineData("robokassa", PaymentProvider.RoboKassa, "InvId=42&OutSum=299.00&SignatureValue=fixture%2Bsignature")]
+    public async Task Form_Webhook_Should_Preserve_The_Encoded_Body_In_The_Mvc_Pipeline(
+        string route,
+        PaymentProvider provider,
+        string body)
+    {
+        var processor = new RecordingWebhookProcessor(Result<string>.Success("processed"));
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [] });
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Services.AddControllers().AddApplicationPart(typeof(PaymentWebhooksController).Assembly);
+        builder.Services.AddRateLimiter(ApiRateLimitPolicies.Configure);
+        builder.Services.AddSingleton<IPaymentWebhookProcessor>(processor);
+
+        await using var app = builder.Build();
+        app.UseRouting();
+        app.UseRateLimiter();
+        app.MapControllers();
+        await app.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using var content = new StringContent(body, Encoding.UTF8, "application/x-www-form-urlencoded");
+        using var response = await client.PostAsync($"/api/webhooks/payments/{route}", content);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(provider, processor.Provider);
+        Assert.Equal(body, processor.RawBody);
+        if (provider == PaymentProvider.RoboKassa)
+        {
+            Assert.Equal("OK42", await response.Content.ReadAsStringAsync());
+        }
+    }
+
     [Theory]
     [InlineData("yoomoney", PaymentProvider.YooMoney)]
     [InlineData("yookassa", PaymentProvider.YooKassa)]

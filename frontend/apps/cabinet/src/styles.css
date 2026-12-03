@@ -413,11 +413,28 @@
   line-height: 1.55;
 }
 
-.cabinet-help-card {
+.cabinet-help summary {
+  padding-block: 10px;
+  font-weight: 600;
+  line-height: 24px;
+  cursor: pointer;
+}
+
+.cabinet-help summary::marker {
+  color: var(--primary);
+}
+
+.cabinet-help summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.cabinet-help-content {
   display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.6fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
+  margin-block-start: 8px;
 }
 
 .cabinet-help-steps {
@@ -451,7 +468,7 @@
     grid-template-columns: 1fr;
   }
 
-  .cabinet-help-card,
+  .cabinet-help-content,
   .cabinet-help-steps {
     grid-template-columns: 1fr;
   }

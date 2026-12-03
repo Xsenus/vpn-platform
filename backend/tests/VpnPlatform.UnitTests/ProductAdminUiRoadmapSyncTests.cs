@@ -15,7 +15,7 @@ public class ProductAdminUiRoadmapSyncTests
 
         foreach (var expected in new[]
                  {
-                     "Дата актуализации: 2026-08-31",
+                     "Дата актуализации: 2026-12-03",
                      "PRODUCT_COMPLETION_ROADMAP.md",
                      "staging-ready baseline",
                      "Backend full suite: `1623/1623`",

@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using VpnPlatform.Api.Security;
 using VpnPlatform.Application.Abstractions;
@@ -11,6 +13,7 @@ namespace VpnPlatform.Api.Controllers.Webhooks;
 [ApiController]
 [Route("api/webhooks/payments")]
 [EnableRateLimiting(ApiRateLimitPolicies.Webhook)]
+[PreservePaymentWebhookBody]
 public class PaymentWebhooksController : ControllerBase
 {
     private readonly IPaymentWebhookProcessor _paymentWebhookProcessor;
@@ -45,6 +48,10 @@ public class PaymentWebhooksController : ControllerBase
 
     [HttpPost("paypal")]
     public Task<IActionResult> PayPal(CancellationToken cancellationToken) => Handle(PaymentProvider.PayPal, cancellationToken);
+
+    [HttpPost("crypto-pay")]
+    [RequestSizeLimit(65_536)]
+    public Task<IActionResult> CryptoPay(CancellationToken cancellationToken) => Handle(PaymentProvider.CryptoPay, cancellationToken);
 
     private async Task<IActionResult> Handle(PaymentProvider providerType, CancellationToken cancellationToken, string? eventType = null)
     {
@@ -87,5 +94,18 @@ public class PaymentWebhooksController : ControllerBase
         }
 
         return string.Empty;
+    }
+}
+
+[AttributeUsage(AttributeTargets.Class)]
+internal sealed class PreservePaymentWebhookBodyAttribute : Attribute, IAsyncResourceFilter
+{
+    public Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
+    {
+        // The payment adapters need the original body for parsing and signature verification.
+        context.ValueProviderFactories.RemoveType<FormValueProviderFactory>();
+        context.ValueProviderFactories.RemoveType<FormFileValueProviderFactory>();
+        context.ValueProviderFactories.RemoveType<JQueryFormValueProviderFactory>();
+        return next();
     }
 }

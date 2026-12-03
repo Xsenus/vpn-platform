@@ -17936,5 +17936,36 @@
         "text": "Roadmap progress is 784/798 closed, readiness 98.2%, 14 remaining, 13 open, 1 in progress and 0 blocked. Real VPS/staging/payment/3x-ui evidence is still required for paid order/client issuance, provider payments, SMTP/HTTPS and full acceptance."
       }
     ]
+  },
+  {
+    "releaseId": "2026-12-03-telegram-mini-app",
+    "version": "0.757.0",
+    "releasedAt": "2026-12-03T03:08:00+07:00",
+    "title": "Личный кабинет в Telegram",
+    "summary": "Открывайте подписки, VPN-ключи, заказы и обращения в поддержку из Telegram-бота.",
+    "isActive": true,
+    "source": "agent",
+    "items": [
+      {
+        "type": "new",
+        "text": "В Telegram Mini App можно купить и продлить подписку за Stars. Клиенты бота используют тот же аккаунт и историю заказов."
+      },
+      {
+        "type": "new",
+        "text": "После настройки Crypto Pay веб-касса принимает USDT, TON и BTC. В Telegram можно добавить email и пароль для входа на сайт в тот же аккаунт."
+      },
+      {
+        "type": "improved",
+        "text": "Администраторы могут открыть админку из Mini App. В формах сайта, кабинета и админки уточнены подсказки и сообщения об ошибках."
+      },
+      {
+        "type": "fixed",
+        "text": "После сбоя при подготовке оплаты можно повторить попытку по существующему заказу."
+      },
+      {
+        "type": "important",
+        "text": "Roadmap progress is 784/798 closed, readiness 98.2%, 14 remaining, 13 open, 1 in progress and 0 blocked. Real VPS/staging/payment/3x-ui evidence is still required for acceptance."
+      }
+    ]
   }
 ]

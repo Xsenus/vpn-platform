@@ -458,6 +458,7 @@ async function mockAdminApi(page: Page) {
   let invalidBotSettingsResponse = false
   let botSettings = telegramBotSettings()
   let delayNextVpnPanelInboundsResponse = false
+  let releaseDelayedVpnPanelInboundsResponse: (() => void) | null = null
   let delayedVpnMutationPath: string | null = null
   let releaseDelayedVpnMutation: (() => void) | null = null
   let delayNextBotSettingsCheckResponse = false
@@ -2056,7 +2057,8 @@ async function mockAdminApi(page: Page) {
       }
       if (panelInboundsMatch[1] === 'panel-eu' && delayNextVpnPanelInboundsResponse) {
         delayNextVpnPanelInboundsResponse = false
-        await new Promise((resolve) => setTimeout(resolve, 1200))
+        await new Promise<void>((resolve) => { releaseDelayedVpnPanelInboundsResponse = resolve })
+        releaseDelayedVpnPanelInboundsResponse = null
       }
       await fulfillJson(route, inbounds.filter((item) => item.vpnPanelId === panelInboundsMatch[1]))
       return
@@ -2321,6 +2323,7 @@ async function mockAdminApi(page: Page) {
     hasDelayedVpnMutation: () => releaseDelayedVpnMutation !== null,
     releaseVpnMutation: () => { releaseDelayedVpnMutation?.() },
     delayNextVpnPanelInbounds: () => { delayNextVpnPanelInboundsResponse = true },
+    releaseVpnPanelInbounds: () => { releaseDelayedVpnPanelInboundsResponse?.() },
     delayNextBotSettingsCheck: () => { delayNextBotSettingsCheckResponse = true },
     useDetailRequestRaceFixture: () => {
       users = [
@@ -2935,9 +2938,10 @@ test('admin VPN panel detail failure stays scoped and recovers on explicit retry
   await detailsCard.getByRole('combobox', { name: 'Панель' }).selectOption('')
   api.delayNextVpnPanelInbounds()
   await detailsCard.getByRole('combobox', { name: 'Панель' }).selectOption('panel-eu')
+  await expect.poll(() => api.getRequestCount(inboundsPath)).toBe(3)
   await expect(detailsCard.getByRole('status')).toContainText('Загружаем детали VPN-панели')
   await expect(detailsCard.getByRole('heading', { name: 'Inbound-правила' })).toHaveCount(0)
-  await expect.poll(() => api.getRequestCount(inboundsPath)).toBe(3)
+  api.releaseVpnPanelInbounds()
   await expect(detailsCard.getByText('default-vless', { exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 })
@@ -3499,6 +3503,68 @@ test('admin serializes support mutations for one conversation', async ({ page })
     .toEqual({ text: 'Ответ после смены статуса', revision: 2 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 })
+
+for (const form of [
+  { label: 'Ответ пользователю', submit: 'Сохранить ответ', route: 'reply', notice: 'Ответ сохранен в обращении.' },
+  { label: 'Внутренняя заметка', submit: 'Добавить заметку', route: 'notes', notice: 'Внутренняя заметка сохранена.' }
+]) {
+  test(`admin validates ${form.route} and preserves the next support draft while saving`, async ({ page }, testInfo) => {
+    testInfo.setTimeout(60_000)
+    const api = await mockAdminApi(page)
+    api.useSupportLifecycleFixture()
+    await seedAdminSession(page, 'admin-support-draft-token', 'admin-support-draft-refresh')
+
+    const path = `/api/admin/support/conversations/support-e2e/${form.route}`
+    let releasePost = () => {}
+    const waitForPostRelease = new Promise<void>((resolve) => { releasePost = resolve })
+    let postReceived = false
+    await page.route(`**${path}`, async (route) => {
+      if (route.request().method() === 'POST') {
+        postReceived = true
+        await waitForPostRelease
+      }
+      await route.fallback()
+    })
+
+    try {
+      await page.goto('/')
+      await expect(page.locator('.admin-shell')).toBeVisible()
+      await openAdminSection(page, 'Поддержка', 'support')
+      const panel = page.locator('#support')
+      await expect(panel.getByText('Нужна проверка доступа', { exact: true })).toBeVisible()
+      const input = panel.getByLabel(form.label)
+      const submit = panel.getByRole('button', { name: form.submit })
+      const editor = input.locator('xpath=ancestor::form')
+
+      for (const invalid of ['я', 'я'.repeat(4001)]) {
+        await input.fill(invalid)
+        await expect(editor.getByText('Введите от 2 до 4000 символов.')).toBeVisible()
+        await expect(submit).toBeDisabled()
+        await editor.dispatchEvent('submit')
+      }
+      await input.fill('я'.repeat(4000))
+      await expect(submit).toBeEnabled()
+      await input.fill(' да ')
+      await submit.click()
+      await expect.poll(() => postReceived).toBe(true)
+      await expect(submit).toBeDisabled()
+      await input.fill('Следующий черновик')
+      releasePost()
+
+      await expect(page.getByText(form.notice, { exact: true })).toBeVisible()
+      await expect(input).toHaveValue('Следующий черновик')
+      expect(api.getRequestCount(path, 'POST')).toBe(1)
+      expect(api.getLastRequest(path, 'POST')?.body).toEqual({ text: 'да', revision: 0 })
+
+      await submit.click()
+      await expect.poll(() => api.getRequestCount(path, 'POST')).toBe(2)
+      await expect(input).toHaveValue('')
+      expect(api.getLastRequest(path, 'POST')?.body).toEqual({ text: 'Следующий черновик', revision: 1 })
+    } finally {
+      releasePost()
+    }
+  })
+}
 
 test('admin serializes subscription and VPN access commands per resource', async ({ page }, testInfo) => {
   testInfo.setTimeout(45_000)
@@ -5973,12 +6039,12 @@ test('admin panel covers login and critical operational mutations across all sec
   api.delayNextVpnPanelInbounds()
   const delayedDetailsRequest = page.waitForRequest((request) => request.method() === 'GET' && request.url().endsWith('/api/admin/vpn-panels/panel-eu/inbounds'))
   await panelSelect.selectOption('panel-eu')
-  await delayedDetailsRequest
+  const delayedDetailsResponse = (await delayedDetailsRequest).response()
   await openAdminSection(page, 'Telegram-бот', 'bot')
   api.delayNextBotSettingsCheck()
   const delayedBotCheckRequest = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/admin/telegram-bot/settings/test'))
   await staleBotSection.getByRole('button', { name: 'Проверить подключение' }).click()
-  await delayedBotCheckRequest
+  const delayedBotCheckResponse = (await delayedBotCheckRequest).response()
   api.returnInvalidServersResponse()
   api.returnInvalidProvisioningRunsResponse()
   api.returnInvalidBotSettingsResponse()
@@ -5989,7 +6055,10 @@ test('admin panel covers login and critical operational mutations across all sec
   await openAdminSection(page, '3x-ui панели', 'panels', 'admin-section-load-error')
   await expect(page.locator('#admin-section-load-error .code-block')).toContainText('VPN-панели: Сервер вернул JSON-ответ с некорректными данными')
   await expect(stalePanelsSection.getByText('3x-ui панели не добавлены')).toBeHidden()
-  await page.waitForTimeout(1400)
+  api.releaseVpnPanelInbounds()
+  const delayedResponses = await Promise.all([delayedDetailsResponse, delayedBotCheckResponse])
+  expect(delayedResponses.every((response) => response?.ok())).toBe(true)
+  await Promise.all(delayedResponses.map((response) => response?.finished()))
   await expect(stalePanelsSection.getByText('EU 3x-ui Sandbox', { exact: true })).toHaveCount(0)
   await expect(stalePanelsSection.getByText('default-vless', { exact: true })).toHaveCount(0)
   await expect(stalePanelsSection.getByText('client@example.test', { exact: true })).toHaveCount(0)

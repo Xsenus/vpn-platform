@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using VpnPlatform.Application.Abstractions;
+using VpnPlatform.Application.DTOs;
 using VpnPlatform.Application.Services;
 using VpnPlatform.Infrastructure.Persistence;
 using VpnPlatform.Infrastructure.Services;
@@ -12,6 +13,24 @@ namespace VpnPlatform.UnitTests;
 
 public class TelegramBotHttpClientDeliveryTests
 {
+    [Fact]
+    public async Task Test_environment_creates_a_native_invoice_link_without_a_chat_address()
+    {
+        await using var db = CreateDbContext();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["TelegramBot:Enabled"] = "true",
+            ["TelegramBot:BotToken"] = "local-test-bot-token",
+            ["TelegramBot:UseTestEnvironment"] = "true"
+        }).Build();
+        var settings = new TelegramBotRuntimeSettingsService(db, configuration, new PassThroughSecretProtector());
+        using var http = new HttpClient(new TestInvoiceHandler());
+        var client = new TelegramBotHttpClient(http, settings, NullLogger<TelegramBotHttpClient>.Instance);
+        var invoice = await client.CreateInvoiceAsync(new TelegramInvoiceRequest(Guid.NewGuid(), Guid.NewGuid(), 777001,
+            "VPN", "Доступ VPN", "payload", "XTR", 190, ReturnLink: true), default);
+        Assert.Equal("https://t.me/$test-bot-invoice", invoice.InvoiceUrl);
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
@@ -47,6 +66,21 @@ public class TelegramBotHttpClientDeliveryTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => Task.FromResult(new HttpResponseMessage(statusCode) { Content = new StringContent("{}") });
+    }
+
+    private sealed class TestInvoiceHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal("/botlocal-test-bot-token/test/createInvoiceLink", request.RequestUri!.AbsolutePath);
+            using var body = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            Assert.False(body.RootElement.TryGetProperty("chat_id", out _));
+            Assert.Equal(190, body.RootElement.GetProperty("prices")[0].GetProperty("amount").GetInt32());
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"ok":true,"result":"https://t.me/$test-bot-invoice"}""")
+            };
+        }
     }
 
     private sealed class PassThroughSecretProtector : ISecretProtector

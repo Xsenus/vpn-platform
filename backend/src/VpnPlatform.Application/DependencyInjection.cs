@@ -17,6 +17,7 @@ public static class DependencyInjection
         services.AddScoped<SubscriptionService>();
         services.AddScoped<PaymentOrchestrator>();
         services.AddScoped<TelegramBotService>();
+        services.AddScoped<TelegramStarsPricing>();
         services.AddScoped<TelegramUpdateDeliveryService>();
         services.AddScoped<TelegramNotificationDeliveryService>();
         services.AddScoped<OutboxMessageDeliveryService>();

@@ -7,8 +7,8 @@ namespace VpnPlatform.UnitTests;
 
 public class RoadmapCurrentStateTests
 {
-    private const string CurrentReleaseId = "2026-08-31-production-vpn-panel-smoke";
-    private const string CurrentVersion = "0.756.0";
+    private const string CurrentReleaseId = "2026-12-03-telegram-mini-app";
+    private const string CurrentVersion = "0.757.0";
 
     [Fact]
     public void Roadmap_Current_State_Should_Match_Latest_Local_Evidence()
@@ -16,7 +16,7 @@ public class RoadmapCurrentStateTests
         var root = FindRepositoryRoot();
         var roadmap = File.ReadAllText(Path.Combine(root, "docs", "PRODUCT_COMPLETION_ROADMAP.md"));
 
-        Assert.Contains("Дата актуализации: 2026-08-31", roadmap, StringComparison.Ordinal);
+        Assert.Contains("Дата актуализации: 2026-12-03", roadmap, StringComparison.Ordinal);
         Assert.Contains("[x] `STATE-001` Backend test suite проходит: `1623/1623`.", roadmap, StringComparison.Ordinal);
         Assert.Contains("[x] `STATE-013`", roadmap, StringComparison.Ordinal);
         Assert.Contains("[x] `P0-ADMIN-001`", roadmap, StringComparison.Ordinal);

@@ -4,7 +4,7 @@
 
 ## Решение
 
-Статус на 2026-08-31: **staging-ready baseline, не production-ready**.
+Релиз `2026-12-03-telegram-mini-app` (`0.757.0`) имеет статус **staging-ready baseline**. Решение production-ready требует отчётов по внешним проверкам.
 
 Проект можно использовать для локальной проверки, демонстрации продукта, подготовки staging и дальнейшего live smoke. Проект нельзя считать production-ready, пока не закрыт VPS production smoke и не проверены реальные внешние интеграции.
 
@@ -18,8 +18,16 @@ Production-ready решение заблокировано следующими 
 - Нужен реальный домен и HTTPS, а не только локальные HTTP URLs.
 - Нужна проверка PostgreSQL backup/restore на staging.
 - Нужны реальные sandbox-кабинеты платежных провайдеров и provider-specific smoke.
-- Реальная 3x-ui панель подключена через deployed API и один active inbound синхронизирован; production node, paid order и выдачу VPN-клиента после webhook еще нужно подтвердить sanitized evidence.
-- Нужна отдельная проверка Telegram bot webhook/invoice flow, особенно для Telegram Stars.
+- На VPS подтверждены подключение к 3x-ui, синхронизация одного активного inbound и готовность ноды. На текущем релизе требуется проверить оплаченный заказ, создание 3x-ui клиента и отсутствие выдачи доступа при отключённой ноде.
+- Для Telegram нужны проверки входа в Mini App и покупки и продления за Stars. Для Crypto Pay нужно проверить оплату через Testnet и подтверждение счёта через webhook.
+
+## Приёмка релиза 0.757.0
+
+1. Подготовьте HTTPS-адреса сайта, кабинета, админки и API, отдельную PostgreSQL и тестового администратора. Проверьте восстановление PostgreSQL из резервной копии и доставку почты через SMTP. [Staging smoke](staging-smoke-checklist.md)
+2. Задайте учётные данные YooKassa, RoboKassa, YooMoney, CloudPayments, TBank, Prodamus, Stripe и PayPal в защищённых настройках. Выполните сценарии checkout, webhook и сверки платежа по возможностям каждого провайдера. [Проверка провайдеров](payment-provider-smoke.md)
+3. Настройте тестового бота Telegram и Crypto Pay Testnet. Проверьте обработку обновлений в режиме Webhook или Long Polling. Откройте Mini App из личного чата, оплатите один счёт Stars для покупки и один для продления, затем оплатите криптосчёт в веб-кассе того же аккаунта. [Настройка Telegram](telegram-bot-setup.md)
+4. Подключите тестовую ноду к реальной панели 3x-ui и подтвердите цепочку оплаченный заказ → webhook → подписка → VPN-клиент → URI и QR. Проверьте отказ в выдаче доступа при отключённой изолированной ноде. [VPN smoke](vpn-live-smoke.md)
+5. Заполните отчёты для этого релиза и запустите проверку готовности. В отчёты включайте идентификаторы заказов и проверок, статусы и ссылки на результаты. [Проверка готовности](production-readiness-gate.md)
 
 ## Что уже подтверждено
 
@@ -87,7 +95,7 @@ Production-ready решение заблокировано следующими 
 - Admin action dispatcher всегда проверяет target-section capability; writable active tab не разрешает hidden mutation другого раздела.
 - Production admin acceptance: preflight `10/10`, login/logout, admin API и все `17/17` обязательных разделов прошли на реальном VPS; failed/blocked/skipped `0`, sanitized reports находятся в `docs/evidence`.
 - Production VPN panel acceptance: GitHub run `33365986521` подтвердил application-level health-check, sync `1` active inbound и production-ноду `Ready/Healthy` без раскрытия token/password; report `docs/evidence/vpn-live-smoke-2026-08-31.json` содержит `3 passed / 6 blocked`.
-- Latest "Что нового": `2026-08-31-production-vpn-panel-smoke`, версия `0.756.0`. Restore drill, provider/Telegram/SMTP delivery, production node/order/client issuance и полный staging evidence всё ещё требуются.
+- Исторические результаты VPS и 3x-ui относятся к релизу `2026-08-31-production-vpn-panel-smoke`, версия `0.756.0`.
 - Roadmap progress: `784/798` closed, readiness `98.2%`, `14` remaining, `13` open, `1` in progress and `0` blocked.
 
 ## Команды проверки

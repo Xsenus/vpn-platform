@@ -40,6 +40,12 @@ public class OrderService
             return Result<OrderDto>.Failure("Payment provider is not supported.");
         }
 
+        if (command.TelegramStarsPrice.HasValue && (command.TelegramStarsPrice.Value <= 0 || command.Channel != ChannelType.Telegram
+            || command.PaymentProvider != PaymentProvider.TelegramStars || !string.IsNullOrWhiteSpace(command.PromoCode)))
+        {
+            return Result<OrderDto>.Failure("Invalid Telegram Stars order price.");
+        }
+
         var tariff = await _db.Tariffs.FirstOrDefaultAsync(x => x.Id == command.TariffId && x.IsActive, cancellationToken);
         if (tariff is null)
         {
@@ -118,6 +124,11 @@ public class OrderService
             return Result<OrderDto>.Failure("Payment provider selection is available only for Telegram orders.");
         }
 
+        if (order.Currency == "XTR" && provider != PaymentProvider.TelegramStars)
+        {
+            return Result<OrderDto>.Failure("This order is priced in Telegram Stars.");
+        }
+
         if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= _clock.UtcNow)
         {
             return Result<OrderDto>.Failure("Payment provider can be selected only for a live pending order.");
@@ -183,6 +194,7 @@ public class OrderService
                 x.TariffId == command.TariffId &&
                 x.Type == command.Type &&
                 x.Channel == command.Channel &&
+                (command.Channel != ChannelType.Telegram || (x.Currency == "XTR") == command.TelegramStarsPrice.HasValue) &&
                 x.PromoCodeId == (promo == null ? null : promo.Id) &&
                 x.Status == OrderStatus.PendingPayment)
             .ToListAsync(cancellationToken);
@@ -208,21 +220,15 @@ public class OrderService
 
         if (promo is not null)
         {
-            var claimResult = await ClaimPromoAsync(promo, cancellationToken);
-            if (!claimResult.IsSuccess)
+            var reservation = await ReservePromoUsageAsync(promo, command.UserId, cancellationToken);
+            if (!reservation.IsSuccess)
             {
-                return Result<OrderDto>.Failure(claimResult.Error!, claimResult.IsRetryable);
-            }
-
-            var limitError = await ValidatePromoLimitsAsync(promo, command.UserId, cancellationToken);
-            if (limitError is not null)
-            {
-                return Result<OrderDto>.Failure(limitError);
+                return Result<OrderDto>.Failure(reservation.Error!, reservation.IsRetryable);
             }
         }
 
         var expiresAt = now.AddMinutes(15);
-        var amount = tariff.Price;
+        var amount = command.TelegramStarsPrice ?? tariff.Price;
         if (promo is not null)
         {
             amount = promo.DiscountType.Equals("percent", StringComparison.OrdinalIgnoreCase)
@@ -247,7 +253,7 @@ public class OrderService
             PaymentProvider = command.PaymentProvider,
             Status = OrderStatus.PendingPayment,
             Amount = amount,
-            Currency = tariff.Currency,
+            Currency = command.TelegramStarsPrice.HasValue ? "XTR" : tariff.Currency,
             PromoCodeId = promo?.Id,
             ExpiresAt = expiresAt,
             IsFirstPurchase = isFirstPurchase,
@@ -282,6 +288,33 @@ public class OrderService
         }
 
         return Result<OrderDto>.Success(MapToDto(order));
+    }
+
+    internal async Task<Result<bool>> ReservePromoForOrderRetryAsync(Order order, CancellationToken cancellationToken)
+    {
+        var promo = await _db.PromoCodes.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == order.PromoCodeId, cancellationToken);
+        if (promo is null)
+        {
+            return Result<bool>.Failure("Promo code not found.");
+        }
+
+        var validation = ValidatePromoEligibility(promo, order.TariffId, order.Channel);
+        return validation.IsSuccess
+            ? await ReservePromoUsageAsync(promo, order.UserId, cancellationToken)
+            : Result<bool>.Failure(validation.Error!);
+    }
+
+    private async Task<Result<bool>> ReservePromoUsageAsync(PromoCode promo, Guid userId, CancellationToken cancellationToken)
+    {
+        var claim = await ClaimPromoAsync(promo, cancellationToken);
+        if (!claim.IsSuccess)
+        {
+            return claim;
+        }
+
+        var limitError = await ValidatePromoLimitsAsync(promo, userId, cancellationToken);
+        return limitError is null ? Result<bool>.Success(true) : Result<bool>.Failure(limitError);
     }
 
     private async Task<Result<bool>> ClaimPromoAsync(PromoCode promo, CancellationToken cancellationToken)
@@ -396,6 +429,11 @@ public class OrderService
             return Result<PromoResolution>.Failure("Promo code not found.");
         }
 
+        return ValidatePromoEligibility(promo, tariffId, channel);
+    }
+
+    private Result<PromoResolution> ValidatePromoEligibility(PromoCode promo, Guid tariffId, ChannelType channel)
+    {
         var now = _clock.UtcNow;
         if (!promo.IsActive)
         {
@@ -593,6 +631,11 @@ public class OrderService
         if (promoCodeId.HasValue)
         {
             source += $":promo:{promoCodeId.Value:N}";
+        }
+
+        if (command.TelegramStarsPrice.HasValue)
+        {
+            source += ":xtr";
         }
 
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)));

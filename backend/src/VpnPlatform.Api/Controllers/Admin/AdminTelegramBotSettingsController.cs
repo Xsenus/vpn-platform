@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using VpnPlatform.Application.Abstractions;
+using VpnPlatform.Application.Services;
 using VpnPlatform.Application.Common;
 using VpnPlatform.Application.DTOs;
 using VpnPlatform.Domain.Entities;
@@ -32,7 +33,7 @@ public class AdminTelegramBotSettingsController : ControllerBase
     private const string WebhookUrlKey = "telegram_bot.webhook_url";
     private const string SecretTokenProtectedKey = "telegram_bot.secret_token_protected";
     private const string AdminChatIdKey = "telegram_bot.admin_chat_id";
-    private const string WebAppUrlKey = "telegram_bot.web_app_url";
+    private const string WebAppUrlKey = TelegramBotRuntimeSettingsService.WebAppUrlKey;
     private const string RevisionKey = "telegram_bot.revision";
 
     private readonly IApplicationDbContext _db;

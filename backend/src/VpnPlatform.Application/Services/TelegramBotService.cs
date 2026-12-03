@@ -59,6 +59,8 @@ public class TelegramBotService
     private readonly ITelegramInvoiceProvider? _invoiceProvider;
     private readonly ProvisioningService? _provisioningService;
     private readonly ISecretProtector? _secretProtector;
+    private readonly TelegramBotRuntimeSettingsService? _runtimeSettings;
+    private readonly TelegramStarsPricing? _starsPricing;
 
     public TelegramBotService(
         IApplicationDbContext db,
@@ -68,7 +70,9 @@ public class TelegramBotService
         SubscriptionService? subscriptionService = null,
         ITelegramInvoiceProvider? invoiceProvider = null,
         ProvisioningService? provisioningService = null,
-        ISecretProtector? secretProtector = null)
+        ISecretProtector? secretProtector = null,
+        TelegramBotRuntimeSettingsService? runtimeSettings = null,
+        TelegramStarsPricing? starsPricing = null)
     {
         _db = db;
         _clock = clock;
@@ -78,6 +82,8 @@ public class TelegramBotService
         _invoiceProvider = invoiceProvider;
         _provisioningService = provisioningService;
         _secretProtector = secretProtector;
+        _runtimeSettings = runtimeSettings;
+        _starsPricing = starsPricing;
     }
 
     public async Task<Result<TelegramLinkTokenDto>> CreateLinkTokenAsync(Guid userId, string publicBotUsername, CancellationToken cancellationToken = default)
@@ -234,6 +240,7 @@ public class TelegramBotService
                 account.UserId = null;
                 account.LinkedAt = null;
                 account.UpdatedAt = now;
+                user.SessionVersion = checked(user.SessionVersion + 1);
             }
 
             try
@@ -332,11 +339,12 @@ public class TelegramBotService
             update.ProcessedAt = now;
             update.ErrorText = string.Empty;
             var responseChatId = route.ChatId ?? parsed.ChatId ?? parsed.TelegramUserId;
+            var replyMarkup = await AddMiniAppButtonAsync(route.ReplyMarkupJson, parsed, cancellationToken);
             StoreTelegramDelivery(
                 update,
                 route.ResponseText,
                 responseChatId,
-                route.ReplyMarkupJson,
+                replyMarkup,
                 route.PreCheckoutQueryId,
                 route.PreCheckoutOk,
                 route.PreCheckoutError);
@@ -346,7 +354,7 @@ public class TelegramBotService
                 true,
                 route.ResponseText,
                 responseChatId,
-                route.ReplyMarkupJson,
+                replyMarkup,
                 route.PreCheckoutQueryId,
                 route.PreCheckoutOk,
                 route.PreCheckoutError,
@@ -600,9 +608,32 @@ public class TelegramBotService
             }
         }, JsonOptions);
 
-    private async Task<TelegramAccount> UpsertTelegramAccountAsync(ParsedTelegramUpdate parsed, CancellationToken cancellationToken)
+    private async Task<string?> AddMiniAppButtonAsync(string? markup, ParsedTelegramUpdate parsed, CancellationToken cancellationToken)
     {
-        var telegramUserId = parsed.TelegramUserId!.Value;
+        if (_runtimeSettings is null || markup is null || !parsed.ChatId.HasValue || parsed.ChatId != parsed.TelegramUserId)
+        {
+            return markup;
+        }
+
+        var settings = await _runtimeSettings.LoadAsync(cancellationToken);
+        var url = TelegramMiniAppLaunch.NormalizeUrl(settings.WebAppUrl);
+        if (!settings.Enabled || url is null)
+        {
+            return markup;
+        }
+
+        var menu = JsonNode.Parse(markup);
+        if (menu?["inline_keyboard"] is not JsonArray keyboard)
+        {
+            return markup;
+        }
+
+        keyboard.Insert(0, JsonSerializer.SerializeToNode(new[] { new { text = "Открыть VPN Platform", web_app = new { url } } }, JsonOptions));
+        return menu.ToJsonString(JsonOptions);
+    }
+
+    private async Task<TelegramAccount> FindOrCreateTelegramAccountAsync(long telegramUserId, CancellationToken cancellationToken)
+    {
         var account = await _db.TelegramAccounts.FirstOrDefaultAsync(x => x.TelegramUserId == telegramUserId, cancellationToken);
         if (account is null)
         {
@@ -614,6 +645,12 @@ public class TelegramBotService
             _db.TelegramAccounts.Add(account);
         }
 
+        return account;
+    }
+
+    private async Task<TelegramAccount> UpsertTelegramAccountAsync(ParsedTelegramUpdate parsed, CancellationToken cancellationToken)
+    {
+        var account = await FindOrCreateTelegramAccountAsync(parsed.TelegramUserId!.Value, cancellationToken);
         account.Username = parsed.Username ?? account.Username;
         account.FirstName = parsed.FirstName ?? account.FirstName;
         account.LastName = parsed.LastName ?? account.LastName;
@@ -884,7 +921,8 @@ public class TelegramBotService
             return await StartOwnVpsFlowAsync(account, parsed.ChatId, cancellationToken);
         }
 
-        if (normalized.Equals("/support", StringComparison.OrdinalIgnoreCase) || normalized.Equals("support", StringComparison.OrdinalIgnoreCase))
+        if (normalized.Equals("/support", StringComparison.OrdinalIgnoreCase) || normalized.Equals("support", StringComparison.OrdinalIgnoreCase)
+            || normalized.Equals("/paysupport", StringComparison.OrdinalIgnoreCase))
         {
             await LogCommandAsync(account.TelegramUserId, parsed.UpdateId, "/support", payload, cancellationToken);
             await EnsureSupportConversationAsync(account, "Пользователь открыл поддержку", "[]", false, cancellationToken);
@@ -918,8 +956,14 @@ public class TelegramBotService
                 return new RouteResult("Для покупки нужно зарегистрироваться через Telegram или привязать существующий аккаунт.", parsed.ChatId, UnlinkedMenuReplyMarkupJson());
             }
 
+            var prices = await GetBotStarsPricesAsync(cancellationToken);
+            var stars = prices?.GetValueOrDefault(tariff.Slug);
+            if (stars == 0)
+            {
+                return new RouteResult("У тарифа пока нет цены в Stars.", parsed.ChatId, await BuildTariffsKeyboardAsync(cancellationToken));
+            }
             await SetSessionStateAsync(account.TelegramUserId, BotStates.ConfirmingOrder, JsonSerializer.SerializeToNode(new { tariffId })!.ToJsonString(JsonOptions), cancellationToken);
-            return new RouteResult(BuildTariffConfirmationText(tariff), parsed.ChatId, BuildConfirmOrderKeyboard(tariffId));
+            return new RouteResult(BuildTariffConfirmationText(tariff, stars), parsed.ChatId, BuildConfirmOrderKeyboard(tariffId));
         }
 
         if (normalized.StartsWith("confirm_order:", StringComparison.OrdinalIgnoreCase))
@@ -1205,6 +1249,45 @@ public class TelegramBotService
             }
         }, JsonOptions);
 
+    public async Task<Result<CreateTelegramUserResultDto>> RegisterMiniAppUserAsync(TelegramMiniAppIdentity identity, CancellationToken cancellationToken)
+    {
+        var account = await FindOrCreateTelegramAccountAsync(identity.Id, cancellationToken);
+        if (account.IsBlocked || (!account.UserId.HasValue && account.RegistrationCompletedAt.HasValue))
+        {
+            return Result<CreateTelegramUserResultDto>.Failure("Telegram account is unavailable.");
+        }
+
+        account.Username = identity.Username;
+        account.FirstName = identity.FirstName;
+        account.LastName = identity.LastName;
+        account.LanguageCode = identity.LanguageCode;
+        account.LastSeenAt = _clock.UtcNow;
+        account.UpdatedAt = _clock.UtcNow;
+        try
+        {
+            var result = await RegisterTelegramUserAsync(account, cancellationToken);
+            if (result.IsSuccess)
+            {
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+            return result;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            ClearChangeTracker();
+            return Result<CreateTelegramUserResultDto>.Failure("Telegram identity changed concurrently.", isRetryable: true);
+        }
+        catch (DbUpdateException ex) when (IsTelegramUserLinkUniqueConstraintViolation(ex)
+            || ex.InnerException?.Message.Contains("IX_TelegramAccounts_TelegramUserId", StringComparison.OrdinalIgnoreCase) == true
+            || ex.InnerException?.Message.Contains("TelegramAccounts.TelegramUserId", StringComparison.OrdinalIgnoreCase) == true
+            || ex.InnerException?.Message.Contains("IX_Users_Email", StringComparison.OrdinalIgnoreCase) == true
+            || ex.InnerException?.Message.Contains("Users.Email", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            ClearChangeTracker();
+            return Result<CreateTelegramUserResultDto>.Failure("Telegram identity was created concurrently.", isRetryable: true);
+        }
+    }
+
     public async Task<Result<CreateTelegramUserResultDto>> RegisterTelegramUserAsync(TelegramAccount account, CancellationToken cancellationToken = default)
     {
         if (account.UserId.HasValue)
@@ -1218,6 +1301,10 @@ public class TelegramBotService
 
         var placeholderEmail = $"tg_{account.TelegramUserId}@telegram.local";
         var user = await _db.Users.FirstOrDefaultAsync(x => x.Email == placeholderEmail, cancellationToken);
+        if (user is not null && (user.AuthSource != AuthSource.Telegram || !string.IsNullOrEmpty(user.PasswordHash)))
+        {
+            return Result<CreateTelegramUserResultDto>.Failure("Этот Telegram-аккаунт нужно привязать из личного кабинета.");
+        }
         var created = false;
         if (user is null)
         {
@@ -1237,7 +1324,6 @@ public class TelegramBotService
             };
             _db.Users.Add(user);
             created = true;
-            await _db.SaveChangesAsync(cancellationToken);
         }
 
         account.UserId = user.Id;
@@ -1267,19 +1353,27 @@ public class TelegramBotService
             return new RouteResult("Этот тариф больше недоступен. Выберите актуальный тариф из списка.", chatId, await BuildTariffsKeyboardAsync(cancellationToken));
         }
 
+        var prices = await GetBotStarsPricesAsync(cancellationToken);
+        var stars = prices?.GetValueOrDefault(tariff.Slug);
+        if (stars == 0)
+        {
+            return new RouteResult("У тарифа пока нет цены в Stars.", chatId, await BuildTariffsKeyboardAsync(cancellationToken));
+        }
+
         var now = _clock.UtcNow;
         var existingOrders = await _db.Orders.AsNoTracking()
             .Where(x => x.UserId == account.UserId.Value && x.TariffId == tariffId && x.Channel == ChannelType.Telegram && x.Status == OrderStatus.PendingPayment)
             .ToListAsync(cancellationToken);
         var existing = existingOrders
-            .Where(x => x.ExpiresAt > now)
+            .Where(x => x.ExpiresAt > now && (x.Currency == "XTR") == stars.HasValue)
             .OrderByDescending(x => x.CreatedAt)
             .FirstOrDefault();
 
         var reusedExistingOrder = existing is not null;
         var order = reusedExistingOrder
             ? OrderService.MapToDto(existing!)
-            : (await _orderService.CreateOrderAsync(new CreateOrderCommand(account.UserId.Value, tariffId, OrderType.NewSubscription, ChannelType.Telegram, PaymentProvider.YooKassa, null, false), cancellationToken)).Value;
+            : (await _orderService.CreateOrderAsync(new CreateOrderCommand(account.UserId.Value, tariffId, OrderType.NewSubscription, ChannelType.Telegram,
+                stars.HasValue ? PaymentProvider.TelegramStars : PaymentProvider.YooKassa, null, false, TelegramStarsPrice: stars), cancellationToken)).Value;
 
         if (order is null)
         {
@@ -1328,19 +1422,28 @@ public class TelegramBotService
             return new RouteResult("Подписка для продления не найдена или тариф больше недоступен.", chatId, await BuildRenewalKeyboardAsync(account, cancellationToken));
         }
 
+        var prices = await GetBotStarsPricesAsync(cancellationToken);
+        var stars = prices?.GetValueOrDefault(subscription.Tariff.Slug);
+        if (stars == 0)
+        {
+            return new RouteResult("У тарифа пока нет цены для продления в Stars.", chatId, await BuildRenewalKeyboardAsync(account, cancellationToken));
+        }
+
         var now = _clock.UtcNow;
         var existingOrders = await _db.Orders.AsNoTracking()
             .Where(x => x.UserId == account.UserId.Value && x.TariffId == subscription.TariffId && x.Type == OrderType.Renewal && x.Channel == ChannelType.Telegram && x.Status == OrderStatus.PendingPayment)
             .ToListAsync(cancellationToken);
         var existing = existingOrders
-            .Where(x => x.ExpiresAt > now)
+            .Where(x => x.ExpiresAt > now && (x.Currency == "XTR") == stars.HasValue && OrderService.GetRenewalSubscriptionId(x) == subscription.Id)
             .OrderByDescending(x => x.CreatedAt)
             .FirstOrDefault();
 
         var reusedExistingOrder = existing is not null;
         var order = reusedExistingOrder
             ? OrderService.MapToDto(existing!)
-            : (await _orderService.CreateOrderAsync(new CreateOrderCommand(account.UserId.Value, subscription.TariffId, OrderType.Renewal, ChannelType.Telegram, PaymentProvider.YooKassa, null, false, RenewalSubscriptionId: subscription.Id), cancellationToken)).Value;
+            : (await _orderService.CreateOrderAsync(new CreateOrderCommand(account.UserId.Value, subscription.TariffId, OrderType.Renewal, ChannelType.Telegram,
+                stars.HasValue ? PaymentProvider.TelegramStars : PaymentProvider.YooKassa, null, false,
+                RenewalSubscriptionId: subscription.Id, TelegramStarsPrice: stars), cancellationToken)).Value;
 
         if (order is null)
         {
@@ -1425,7 +1528,11 @@ public class TelegramBotService
 
         if (provider == PaymentProvider.TelegramStars)
         {
-            return await PrepareTelegramStarsPaymentAsync(account, orderId, chatId, cancellationToken);
+            if (orderSnapshot.Currency != "XTR" && await IsBotMiniAppEnabledAsync(cancellationToken))
+            {
+                return new RouteResult("Этот заказ создан до перехода на Stars. Создайте заказ с актуальной ценой в Stars.", chatId, LinkedMenuReplyMarkupJson());
+            }
+            return await PrepareTelegramStarsPaymentAsync(account, orderId, chatId, cancellationToken, returnLink: orderSnapshot.Currency == "XTR");
         }
 
         if (_paymentOrchestrator is null)
@@ -1463,11 +1570,29 @@ public class TelegramBotService
     private static bool TryParsePaymentProvider(string value, out PaymentProvider provider)
         => Enum.TryParse(value, true, out provider) && Enum.IsDefined(provider);
 
-    private async Task<RouteResult> PrepareTelegramStarsPaymentAsync(TelegramAccount account, Guid orderId, long? chatId, CancellationToken cancellationToken)
+    public Task<bool> IsStarsCheckoutAvailableAsync(CancellationToken cancellationToken)
+        => IsPaymentProviderAvailableForBotAsync(PaymentProvider.TelegramStars, cancellationToken);
+
+    public async Task<Result<TelegramMiniAppInvoiceDto>> PrepareMiniAppInvoiceAsync(Guid userId, Guid orderId, CancellationToken cancellationToken)
+    {
+        var account = await _db.TelegramAccounts.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.UserId == userId && !x.IsBlocked, cancellationToken);
+        if (account is null || !await IsStarsCheckoutAvailableAsync(cancellationToken))
+        {
+            return Result<TelegramMiniAppInvoiceDto>.Failure("Оплата Telegram Stars для этого аккаунта недоступна.");
+        }
+
+        var route = await PrepareTelegramStarsPaymentAsync(account, orderId, account.TelegramUserId, cancellationToken, returnLink: true);
+        return route.Invoice is { } invoice
+            ? Result<TelegramMiniAppInvoiceDto>.Success(invoice)
+            : Result<TelegramMiniAppInvoiceDto>.Failure(route.ResponseText);
+    }
+
+    private async Task<RouteResult> PrepareTelegramStarsPaymentAsync(TelegramAccount account, Guid orderId, long? chatId, CancellationToken cancellationToken, bool returnLink = false)
     {
         await using var processingGate = await PaymentProcessingGate.AcquireOrderAsync(orderId, cancellationToken);
         var order = await _db.Orders.FirstOrDefaultAsync(x => x.Id == orderId && x.UserId == account.UserId, cancellationToken);
-        if (order is null)
+        if (order is null || (returnLink && (order.Channel != ChannelType.Telegram || order.Currency != "XTR")))
         {
             return new RouteResult("Заказ не найден.", chatId, LinkedMenuReplyMarkupJson());
         }
@@ -1496,6 +1621,11 @@ public class TelegramBotService
 
         if (existing?.Status == PaymentStatus.WaitingConfirmation)
         {
+            if (TelegramMiniAppLaunch.NormalizeInvoiceUrl(existing.ConfirmationUrl) is { } existingUrl)
+            {
+                return new RouteResult("Откройте счёт Telegram Stars.", chatId, BuildPaymentLinkKeyboard(existingUrl, existing.Id, orderId),
+                    Invoice: new TelegramMiniAppInvoiceDto(order.Id, existing.Amount, "XTR", existingUrl));
+            }
             return new RouteResult("Счёт Telegram Stars уже отправлен или готовится. Откройте сообщение со счётом выше.", chatId, LinkedMenuReplyMarkupJson());
         }
 
@@ -1506,11 +1636,12 @@ public class TelegramBotService
 
         if (existing is null)
         {
+            var runtime = _runtimeSettings is null ? null : await _runtimeSettings.LoadAsync(cancellationToken);
             existing = new PaymentAttempt
             {
                 OrderId = order.Id,
                 Provider = PaymentProvider.TelegramStars,
-                ProviderMode = PaymentProviderMode.Production,
+                ProviderMode = runtime?.UseTestEnvironment == true ? PaymentProviderMode.Sandbox : PaymentProviderMode.Production,
                 ProviderPaymentId = $"tgstars_{Guid.NewGuid():N}",
                 IdempotencyKey = HashRawPayload($"tgstars:{order.Id:N}"),
                 Amount = order.Amount,
@@ -1569,12 +1700,24 @@ public class TelegramBotService
                 $"VPN subscription order {order.Id}",
                 payload,
                 "XTR",
-                (int)amount), cancellationToken);
+                (int)amount,
+                ReturnLink: returnLink), cancellationToken);
+            var invoiceUrl = returnLink ? TelegramMiniAppLaunch.NormalizeInvoiceUrl(invoice.InvoiceUrl) : null;
+            if (returnLink && invoiceUrl is null)
+            {
+                throw new InvalidOperationException("Telegram returned an invalid invoice link.");
+            }
+
+            existing.ConfirmationUrl = invoiceUrl ?? string.Empty;
             existing.RawResponse = SensitiveDataRedactor.Redact(invoice.RawResponse);
             existing.StatusReason = string.Empty;
             existing.UpdatedAt = _clock.UtcNow;
             await _db.SaveChangesAsync(cancellationToken);
-            return new RouteResult("Telegram Stars invoice отправлен. После оплаты бот обработает successful_payment.", chatId, LinkedMenuReplyMarkupJson());
+            var response = returnLink ? "Счёт Telegram Stars готов. Оплата появится после подтверждения Telegram."
+                : "Telegram Stars invoice отправлен. После оплаты бот обработает successful_payment.";
+            var keyboard = invoiceUrl is null ? LinkedMenuReplyMarkupJson() : BuildPaymentLinkKeyboard(invoiceUrl, existing.Id, orderId);
+            return new RouteResult(response, chatId, keyboard,
+                Invoice: invoiceUrl is null ? null : new TelegramMiniAppInvoiceDto(order.Id, existing.Amount, "XTR", invoiceUrl));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -2139,19 +2282,42 @@ public class TelegramBotService
 
     private async Task<string> BuildTariffsTextAsync(CancellationToken cancellationToken)
     {
-        var tariffs = await _db.Tariffs.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.SortOrder).Take(8).ToListAsync(cancellationToken);
+        var tariffs = await GetBotTariffsAsync(cancellationToken);
         return tariffs.Count == 0
             ? "Активных тарифов пока нет. Администратор ещё не включил тарифы для Telegram витрины."
-            : "Выберите тариф. Отключённые тарифы скрыты:\n" + string.Join("\n", tariffs.Select(x => $"• {x.Name}: {x.Price:0.00} {x.Currency}, {x.DurationDays} дней. {x.Description}"));
+            : "Выберите тариф. Отключённые тарифы скрыты:\n" + string.Join("\n", tariffs.Select(item =>
+                $"• {item.Tariff.Name}: {FormatBotTariffPrice(item.Tariff, item.Stars)}, {item.Tariff.DurationDays} дней. {item.Tariff.Description}"));
     }
 
     private async Task<string> BuildTariffsKeyboardAsync(CancellationToken cancellationToken)
     {
-        var tariffs = await _db.Tariffs.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.SortOrder).Take(8).ToListAsync(cancellationToken);
-        var rows = tariffs.Select(x => new[] { new { text = $"Купить {x.Name}", callback_data = $"buy:{x.Id}" } }).ToList();
+        var tariffs = await GetBotTariffsAsync(cancellationToken);
+        var rows = tariffs.Select(item => new[] { new { text = $"Купить {item.Tariff.Name}", callback_data = $"buy:{item.Tariff.Id}" } }).ToList();
         rows.Add(new[] { new { text = "Назад в меню", callback_data = "menu" } });
         return JsonSerializer.Serialize(new { inline_keyboard = rows }, JsonOptions);
     }
+
+    private async Task<IReadOnlyList<(Tariff Tariff, int? Stars)>> GetBotTariffsAsync(CancellationToken cancellationToken)
+    {
+        var prices = await GetBotStarsPricesAsync(cancellationToken);
+        var query = _db.Tariffs.AsNoTracking().Where(tariff => tariff.IsActive);
+        if (prices is not null)
+        {
+            var slugs = prices.Keys.ToArray();
+            query = query.Where(tariff => slugs.Contains(tariff.Slug));
+        }
+        var tariffs = await query.OrderBy(tariff => tariff.SortOrder).Take(8).ToListAsync(cancellationToken);
+        return tariffs.Select(tariff => (tariff, prices?.GetValueOrDefault(tariff.Slug))).ToArray();
+    }
+
+    private async Task<bool> IsBotMiniAppEnabledAsync(CancellationToken cancellationToken)
+        => _runtimeSettings is not null && await _runtimeSettings.LoadAsync(cancellationToken) is { Enabled: true } settings
+            && TelegramMiniAppLaunch.NormalizeUrl(settings.WebAppUrl) is not null;
+
+    private async Task<Dictionary<string, int>?> GetBotStarsPricesAsync(CancellationToken cancellationToken)
+        => _starsPricing is not null && await IsBotMiniAppEnabledAsync(cancellationToken)
+            ? await _starsPricing.LoadAsync(cancellationToken)
+            : null;
 
     private async Task<string> BuildPaymentProvidersKeyboardAsync(Guid orderId, CancellationToken cancellationToken)
     {
@@ -2199,10 +2365,12 @@ public class TelegramBotService
 
     private async Task<IReadOnlyCollection<PaymentProvider>> GetAvailableBotPaymentProvidersAsync(CancellationToken cancellationToken)
     {
+        var onlyStars = await IsBotMiniAppEnabledAsync(cancellationToken);
         var accounts = await _db.PaymentProviderAccounts.AsNoTracking()
             .ToListAsync(cancellationToken);
 
         return accounts
+            .Where(account => !onlyStars || account.Provider == PaymentProvider.TelegramStars)
             .Where(PaymentProviderConfigurationRules.IsBotCheckoutConfigured)
             .Select(x => x.Provider)
             .Distinct()
@@ -2213,6 +2381,7 @@ public class TelegramBotService
 
     private async Task<bool> IsPaymentProviderAvailableForBotAsync(PaymentProvider provider, CancellationToken cancellationToken)
     {
+        if (provider != PaymentProvider.TelegramStars && await IsBotMiniAppEnabledAsync(cancellationToken)) return false;
         var accounts = await _db.PaymentProviderAccounts.AsNoTracking()
             .Where(x => x.Provider == provider)
             .ToListAsync(cancellationToken);
@@ -2229,8 +2398,11 @@ public class TelegramBotService
     private static string PaymentProviderDisplayName(PaymentProvider provider)
         => provider == PaymentProvider.TelegramStars ? "Telegram Stars" : provider.ToString();
 
-    private static string BuildTariffConfirmationText(Tariff tariff)
-        => $"Подтвердите заказ:\n{tariff.Name}\n{tariff.Description}\nЦена: {tariff.Price:0.00} {tariff.Currency}\nПериод: {tariff.DurationDays} дней";
+    private static string BuildTariffConfirmationText(Tariff tariff, int? stars)
+        => $"Подтвердите заказ:\n{tariff.Name}\n{tariff.Description}\nЦена: {FormatBotTariffPrice(tariff, stars)}\nПериод: {tariff.DurationDays} дней";
+
+    private static string FormatBotTariffPrice(Tariff tariff, int? stars)
+        => stars.HasValue ? $"{stars.Value} Stars" : $"{tariff.Price:0.00} {tariff.Currency}";
 
     private static string BuildSubscriptionsKeyboard()
         => JsonSerializer.Serialize(new
@@ -2825,7 +2997,8 @@ public class TelegramBotService
         string? ReplyMarkupJson,
         string? PreCheckoutQueryId = null,
         bool? PreCheckoutOk = null,
-        string? PreCheckoutError = null);
+        string? PreCheckoutError = null,
+        TelegramMiniAppInvoiceDto? Invoice = null);
 
     private sealed record TelegramUpdateClaim(TelegramBotUpdate? Update, bool IsProcessed, bool IsInProgress)
     {

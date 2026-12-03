@@ -197,6 +197,86 @@ public class PaymentWebhookProcessingTests
         Assert.Contains("Купить VPN", notification.PayloadJson, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_Late_Failure_For_An_Older_Attempt_Should_Not_Stop_The_Current_Checkout_On_Sqlite(bool paidBeforeLateCancellation)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = CreateSqliteDbContext(connection);
+        await db.Database.EnsureCreatedAsync();
+        var clock = new FixedClock(new DateTimeOffset(2026, 4, 29, 8, 0, 0, TimeSpan.Zero));
+        var order = await SeedOrderGraphAsync(db, clock.UtcNow);
+        db.TelegramAccounts.Add(new TelegramAccount
+        {
+            TelegramUserId = 700701,
+            UserId = order.UserId,
+            Username = "retry-buyer",
+            LinkedAt = clock.UtcNow
+        });
+        await db.SaveChangesAsync();
+        var orchestrator = CreateOrchestrator(db, clock);
+        var command = new PaymentInitCommand(order.Id, PaymentProvider.YooKassa, "https://example.test/success");
+        var headers = new Dictionary<string, string> { ["X-YooKassa-Sandbox-Webhook"] = "true" };
+        string Webhook(string paymentId, string eventName, bool paid) => $$"""
+        {
+          "type":"notification",
+          "event":"{{eventName}}",
+          "object":{
+            "id":"{{paymentId}}",
+            "status":"{{(paid ? "succeeded" : "canceled")}}",
+            "paid":{{(paid ? "true" : "false")}},
+            "amount":{"value":"490.00","currency":"RUB"}
+          }
+        }
+        """;
+
+        var firstCheckout = await orchestrator.InitPaymentAsync(command);
+        Assert.True(firstCheckout.IsSuccess, firstCheckout.Error);
+        var firstPaymentId = firstCheckout.Value!.PaymentId;
+        var cancellation = await orchestrator.ProcessAsync(
+            PaymentProvider.YooKassa, Webhook(firstPaymentId, "payment.canceled", false), headers, CancellationToken.None);
+        Assert.True(cancellation.IsSuccess, cancellation.Error);
+
+        var retry = await orchestrator.InitPaymentAsync(command);
+        Assert.True(retry.IsSuccess, retry.Error);
+        var retryPaymentId = retry.Value!.PaymentId;
+        Assert.NotEqual(firstPaymentId, retryPaymentId);
+
+        if (paidBeforeLateCancellation)
+        {
+            (await db.Tariffs.SingleAsync()).ProvisioningScenario = "unavailable-scenario";
+            await db.SaveChangesAsync();
+            var incompleteActivation = await orchestrator.ProcessAsync(
+                PaymentProvider.YooKassa, Webhook(retryPaymentId, "payment.succeeded", true), headers, CancellationToken.None);
+            Assert.False(incompleteActivation.IsSuccess);
+            Assert.True(incompleteActivation.IsRetryable);
+            Assert.Equal(OrderStatus.PartiallyProcessed, (await db.Orders.AsNoTracking().SingleAsync()).Status);
+        }
+
+        var lateCancellation = await orchestrator.ProcessAsync(
+            PaymentProvider.YooKassa, Webhook(firstPaymentId, "payment.cancelled", false), headers, CancellationToken.None);
+        Assert.True(lateCancellation.IsSuccess, lateCancellation.Error);
+        Assert.Equal(1, await db.TelegramBotNotifications.CountAsync(x => x.Type == "payment_failed"));
+        if (paidBeforeLateCancellation)
+        {
+            var paidOrder = await db.Orders.AsNoTracking().SingleAsync();
+            Assert.Equal(OrderStatus.PartiallyProcessed, paidOrder.Status);
+            Assert.NotNull(paidOrder.PaidAt);
+            return;
+        }
+
+        Assert.Equal(OrderStatus.PendingPayment, (await db.Orders.AsNoTracking().SingleAsync()).Status);
+
+        var success = await orchestrator.ProcessAsync(
+            PaymentProvider.YooKassa, Webhook(retryPaymentId, "payment.succeeded", true), headers, CancellationToken.None);
+        Assert.True(success.IsSuccess, success.Error);
+        Assert.Equal(OrderStatus.Completed, (await db.Orders.AsNoTracking().SingleAsync()).Status);
+        Assert.Single(await db.Subscriptions.ToListAsync());
+        Assert.Single(await db.AccessCredentials.ToListAsync());
+    }
+
 
 
     [Fact]
@@ -319,6 +399,58 @@ public class PaymentWebhookProcessingTests
         Assert.True(second.IsSuccess, second.Error);
         Assert.Equal(first.Value!.ProviderRefundId, second.Value!.ProviderRefundId);
         Assert.Equal(1, await db.Refunds.CountAsync());
+    }
+
+    [Fact]
+    public async Task CryptoPay_Web_Invoice_And_Verified_Callback_Activate_Once_On_Sqlite()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = CreateSqliteDbContext(connection);
+        await db.Database.EnsureCreatedAsync();
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero));
+        var order = await SeedOrderGraphAsync(db, clock.UtcNow);
+        order.PaymentProvider = PaymentProvider.CryptoPay;
+        var account = await db.PaymentProviderAccounts.SingleAsync();
+        account.Provider = PaymentProvider.CryptoPay;
+        account.Mode = PaymentProviderMode.Sandbox;
+        account.ApiBaseUrl = "https://testnet-pay.crypt.bot/api";
+        account.WebhookUrl = "https://api.example.test/api/webhooks/payments/crypto-pay";
+        account.SecretKeyProtected = "fake-crypto-pay-test-token";
+        await db.SaveChangesAsync();
+
+        var invoiceAmount = order.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var handler = new CryptoPayStubHandler(order.Id, invoiceAmount, order.Currency);
+        using var client = new HttpClient(handler);
+        var accounts = new PaymentProviderAccountService(db, new TestSecretProtector(), clock);
+        var provider = new CryptoPayPaymentProvider(new StaticHttpClientFactory(client), accounts, clock);
+        var orchestrator = new PaymentOrchestrator(db, new PaymentProviderFactory(new[] { provider }), new[] { provider }, accounts,
+            new SubscriptionService(db, clock, new NodeAllocationService(db), new TestVpnProviderFactory()), clock,
+            new TestRuntimeEnvironment("Local"));
+
+        var first = await orchestrator.InitPaymentAsync(new PaymentInitCommand(order.Id, PaymentProvider.CryptoPay));
+        var repeat = await orchestrator.InitPaymentAsync(new PaymentInitCommand(order.Id, PaymentProvider.CryptoPay));
+        Assert.True(first.IsSuccess, first.Error);
+        Assert.Equal(first.Value!.PaymentId, repeat.Value!.PaymentId);
+        Assert.Equal(1, handler.CreatedInvoices);
+        Assert.Equal("https://testnet-pay.crypt.bot/invoice/test-123", first.Value.RedirectUrl);
+        Assert.DoesNotContain("fake-crypto-pay-test-token", (await db.Payments.SingleAsync()).RawRequest);
+
+        var badWebhook = $$"""{"update_id":12,"update_type":"invoice_paid","payload":{{handler.GetInvoice("paid")}}}""";
+        Assert.False((await orchestrator.ProcessAsync(PaymentProvider.CryptoPay, badWebhook,
+            new Dictionary<string, string> { ["crypto-pay-api-signature"] = new string('0', 64) }, default)).IsSuccess);
+        Assert.Empty(await db.Subscriptions.ToListAsync());
+
+        var webhook = $$"""{"update_id":13,"update_type":"invoice_paid","payload":{{handler.GetInvoice("paid")}}}""";
+        var key = System.Security.Cryptography.SHA256.HashData("fake-crypto-pay-test-token"u8);
+        var signature = Convert.ToHexString(System.Security.Cryptography.HMACSHA256.HashData(key, System.Text.Encoding.UTF8.GetBytes(webhook)));
+        var headers = new Dictionary<string, string> { ["crypto-pay-api-signature"] = signature };
+        var paid = await orchestrator.ProcessAsync(PaymentProvider.CryptoPay, webhook, headers, default);
+        var duplicate = await orchestrator.ProcessAsync(PaymentProvider.CryptoPay, webhook, headers, default);
+        Assert.True(paid.IsSuccess, paid.Error);
+        Assert.True(duplicate.IsSuccess, duplicate.Error);
+        Assert.Single(await db.Subscriptions.ToListAsync());
+        Assert.Single(await db.AccessCredentials.ToListAsync());
     }
 
     [Fact]
@@ -600,6 +732,45 @@ public class PaymentWebhookProcessingTests
             {
                 Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
             });
+        }
+    }
+
+    private sealed class CryptoPayStubHandler(Guid orderId, string amount, string currency) : HttpMessageHandler
+    {
+        public int CreatedInvoices { get; private set; }
+
+        public string GetInvoice(string status) => $$"""
+            {"invoice_id":123,"currency_type":"fiat","fiat":"{{currency}}","amount":"{{amount}}","status":"{{status}}","payload":"{{orderId:N}}","web_app_invoice_url":"https://testnet-pay.crypt.bot/invoice/test-123"}
+            """;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal("testnet-pay.crypt.bot", request.RequestUri!.Host);
+            Assert.Equal("fake-crypto-pay-test-token", request.Headers.GetValues("Crypto-Pay-API-Token").Single());
+            string result;
+            switch (request.RequestUri.AbsolutePath)
+            {
+                case "/api/createInvoice":
+                    CreatedInvoices++;
+                    var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+                    using (var json = System.Text.Json.JsonDocument.Parse(body))
+                    {
+                        Assert.Equal(orderId.ToString("N"), json.RootElement.GetProperty("payload").GetString());
+                        Assert.Equal(decimal.Parse(amount, System.Globalization.CultureInfo.InvariantCulture),
+                            decimal.Parse(json.RootElement.GetProperty("amount").GetString()!, System.Globalization.CultureInfo.InvariantCulture));
+                    }
+                    result = GetInvoice("active");
+                    break;
+                case "/api/getInvoices":
+                    result = $$"""{"items":[{{GetInvoice("paid")}}]}""";
+                    break;
+                default:
+                    throw new InvalidOperationException("Unexpected Crypto Pay request.");
+            }
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent($$"""{"ok":true,"result":{{result}}}""", System.Text.Encoding.UTF8, "application/json")
+            };
         }
     }
 

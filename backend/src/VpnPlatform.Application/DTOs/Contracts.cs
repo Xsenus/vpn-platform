@@ -175,7 +175,7 @@ public sealed record CreateCheckoutSessionCommand(Guid TariffId, OrderType Type,
 public sealed record CheckoutSessionDto(Guid Id, string Token, Guid TariffId, Guid? UserId, Guid? OrderId, string Status, DateTimeOffset ExpiresAt, string? EmailHint);
 public sealed record ClaimCheckoutSessionCommand(string Token, Guid UserId);
 
-public sealed record CreateOrderCommand(Guid UserId, Guid TariffId, OrderType Type, ChannelType Channel, PaymentProvider PaymentProvider, string? PromoCode, bool IsFirstPurchase, Guid? CheckoutSessionId = null, Guid? RenewalSubscriptionId = null);
+public sealed record CreateOrderCommand(Guid UserId, Guid TariffId, OrderType Type, ChannelType Channel, PaymentProvider PaymentProvider, string? PromoCode, bool IsFirstPurchase, Guid? CheckoutSessionId = null, Guid? RenewalSubscriptionId = null, int? TelegramStarsPrice = null);
 public sealed record OrderDto(Guid Id, Guid UserId, Guid TariffId, decimal Amount, string Currency, string Status, DateTimeOffset ExpiresAt, PaymentProvider PaymentProvider, Guid? LinkedSubscriptionId = null);
 
 public sealed record PaymentInitResult(string PaymentId, string RedirectUrl, string RawResponse);
@@ -450,8 +450,9 @@ public sealed record TelegramUpdateDeliveryResult(long UpdateId, bool Delivered,
 public sealed record TelegramNotificationDeliveryResult(Guid NotificationId, bool Delivered, string Status);
 public sealed record OutboxMessageDeliveryResult(Guid MessageId, bool Delivered, string Status);
 public sealed record CreateTelegramUserResultDto(Guid UserId, bool Created, string Email, string DisplayName);
-public sealed record TelegramInvoiceRequest(Guid OrderId, Guid PaymentAttemptId, long TelegramUserId, string Title, string Description, string Payload, string Currency, int TotalAmountMinor);
-public sealed record TelegramInvoiceResult(string Payload, string RawResponse);
+public sealed record TelegramInvoiceRequest(Guid OrderId, Guid PaymentAttemptId, long TelegramUserId, string Title, string Description, string Payload, string Currency, int TotalAmountMinor, bool ReturnLink = false);
+public sealed record TelegramInvoiceResult(string Payload, string RawResponse, string? InvoiceUrl = null);
+public sealed record TelegramMiniAppInvoiceDto(Guid OrderId, decimal Amount, string Currency, string InvoiceUrl);
 public sealed record SupportConversationDto(Guid Id, Guid? UserId, long? TelegramUserId, string Channel, string Status, string Subject, Guid? AssignedToUserId, string InternalNote, int Revision, DateTimeOffset? ClosedAt, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 public sealed record SupportMessageDto(Guid Id, Guid SupportConversationId, Guid? UserId, long? TelegramUserId, string Direction, string Text, string AttachmentsJson, bool IsInternalNote, DateTimeOffset CreatedAt);
 
