@@ -2650,6 +2650,17 @@ test('admin skip links preserve the current section route', async ({ page }) => 
   expect(browserErrors).toEqual([])
 })
 
+test('admin keeps a deep-linked section visible in the scrollable navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await mockAdminApi(page)
+  await seedAdminSession(page, 'admin-e2e-token', 'admin-e2e-refresh')
+
+  await page.goto('/#scenarios')
+  const activeTab = page.getByRole('tab', { name: 'Сценарии', exact: true, selected: true })
+  await expect(page.locator('#scenarios')).toBeVisible()
+  await expect(activeTab).toBeInViewport({ ratio: 1 })
+})
+
 test('admin section history restores content, metadata and focus', async ({ page }) => {
   const browserErrors: string[] = []
   page.on('console', (message) => {
@@ -3320,6 +3331,7 @@ test('admin clears private data and filters before a new login', async ({ page }
 })
 
 async function openAdminSection(page: Page, name: string, id: string, expectedPanelId = id) {
+  await expect(page.locator('.admin-shell')).toBeVisible()
   const tab = page.getByRole('tab', { name })
   if (await tab.isVisible()) {
     await tab.click()

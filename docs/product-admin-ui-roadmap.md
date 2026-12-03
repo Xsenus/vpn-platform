@@ -177,7 +177,8 @@
 - [x] Payment-provider, tariff, referral-program, app-release, VPN panel и inbound drafts после delayed conflict получают winning revision и повторно сохраняются.
 - [x] VPN-server editor отклоняет no-op без revision/audit churn и сохраняет новый draft при delayed conflict для повторной отправки.
 - [x] Проверки релиза `2026-08-31-production-vpn-panel-smoke` (`0.756.0`) включали backend `1623/1623`, frontend `197/197`, full Playwright `282/282`, production admin `17/17`, real 3x-ui panel health, inbound sync и production node readiness `3/3`.
-- Текущий релиз `2026-12-03-telegram-mini-app` (`0.757.0`) добавляет кабинет и вход в админку из Telegram, оплату Stars и Crypto Pay в веб-кассе. Для приёмки нужны SMTP, платежи, выдача VPN-доступа и staging report. [Порядок приёмки](release-decision.md)
+- Релиз `2026-12-03-telegram-mini-app` (`0.757.0`) добавляет кабинет и вход в админку из Telegram, оплату Stars и Crypto Pay в веб-кассе.
+- Текущий релиз `2026-12-03-unslop-interface-review` (`0.758.0`) обновляет первый экран сайта, мобильное меню и навигацию админки. Для приёмки нужны SMTP, платежи, выдача VPN-доступа и staging report. [Порядок приёмки](release-decision.md)
 
 ## Как вести дальше
 

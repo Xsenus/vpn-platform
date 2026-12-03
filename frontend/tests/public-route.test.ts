@@ -4,7 +4,7 @@ import { getPublicRouteMetadata, publicRoutePaths } from '../apps/public-web/src
 
 test('public route metadata covers every page, trailing slashes and unknown paths', () => {
   assert.deepEqual(publicRoutePaths, ['/', '/tariffs', '/help', '/faq', '/account'])
-  assert.equal(getPublicRouteMetadata('/').title, 'VPN Platform — быстрый VPN-доступ с автоматической выдачей')
+  assert.equal(getPublicRouteMetadata('/').title, 'VPN Platform — VPN-подписка и ключ подключения')
   assert.equal(getPublicRouteMetadata('/tariffs').title, 'Тарифы — VPN Platform')
   assert.equal(getPublicRouteMetadata('/tariffs/').title, 'Тарифы — VPN Platform')
   assert.equal(getPublicRouteMetadata('/help').title, 'Помощь — VPN Platform')

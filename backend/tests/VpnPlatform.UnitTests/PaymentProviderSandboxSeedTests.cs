@@ -96,7 +96,8 @@ public class PaymentProviderSandboxSeedTests
         var faq = await db.FaqEntries.AsNoTracking().ToListAsync();
         Assert.Contains(faq, x => x.Question == "Как подключиться?");
         var content = await db.SiteContentBlocks.AsNoTracking().ToListAsync();
-        Assert.Contains(content, x => x.Key == "home.hero.title" && x.Value.Contains("Быстрый VPN-доступ", StringComparison.Ordinal));
+        Assert.Contains(content, x => x.Key == "home.hero.title" && x.Value == "Подключите VPN по ссылке или QR-коду");
+        Assert.DoesNotContain(content, x => x.Key.StartsWith("home.testimonials.item", StringComparison.Ordinal));
 
         var seededText = tariffs.SelectMany(x => new[] { x.Name, x.Description, x.FullDescription, x.FeaturesJson, x.AfterPaymentText })
             .Concat(faq.SelectMany(x => new[] { x.Question, x.Answer, x.Category }))

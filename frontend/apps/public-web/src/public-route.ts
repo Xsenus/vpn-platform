@@ -9,8 +9,8 @@ const publicRoutePathSet = new Set<string>(publicRoutePaths)
 
 const metadataByPath: Record<PublicRoutePath, PublicRouteMetadata> = {
   '/': {
-    title: 'VPN Platform — быстрый VPN-доступ с автоматической выдачей',
-    description: 'Купите VPN-доступ онлайн: тарифы, оплата, личный кабинет, Telegram-бот и автоматическая выдача подключения.'
+    title: 'VPN Platform — VPN-подписка и ключ подключения',
+    description: 'Выберите тариф VPN, оплатите подписку и получите ссылку или QR-код в кабинете.'
   },
   '/tariffs': {
     title: 'Тарифы — VPN Platform',

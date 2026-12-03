@@ -16,6 +16,8 @@ Changelog: [CHANGELOG.md](CHANGELOG.md).
 Release decision: [docs/release-decision.md](docs/release-decision.md).
 
 Релиз `2026-12-03-telegram-mini-app` (`0.757.0`) включает вход в Mini App, оплату Stars и веб-оплату через Crypto Pay. [Настройка Telegram](docs/telegram-bot-setup.md)
+
+Релиз `2026-12-03-unslop-interface-review` (`0.758.0`) обновляет главную, мобильную навигацию и админку. [Изменения](CHANGELOG.md)
 Production readiness gate: [docs/production-readiness-gate.md](docs/production-readiness-gate.md).
 VPS production smoke: [docs/vps-production-smoke.md](docs/vps-production-smoke.md).
 Staging smoke checklist: [docs/staging-smoke-checklist.md](docs/staging-smoke-checklist.md).

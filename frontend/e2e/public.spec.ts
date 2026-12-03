@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
+import { openTopbarMenu } from './topbar-menu'
 
 const corsHeaders = {
   'access-control-allow-origin': '*',
@@ -610,6 +611,50 @@ test('public landing claims managed loads and distinguishes FAQ failure from emp
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 })
 
+test('home shows catalog prices and skips old sample reviews while keeping edited content', async ({ page }) => {
+  await mockPublicApi(page)
+  await page.route('**/api/public/content/home', (route) => fulfillJson(route, [
+    { key: 'home.hero.title', value: 'Быстрый VPN-доступ с оплатой и автоматической выдачей' },
+    { key: 'home.features.title', value: 'Подписка на сайте и в Telegram' },
+    { key: 'home.testimonials.item1.name', value: 'Алексей' },
+    { key: 'home.testimonials.item1.text', value: 'Оплатил тариф, получил ссылку подключения и сразу добавил ее на телефон и ноутбук.' },
+    { key: 'home.testimonials.item2.name', value: 'Лена' },
+    { key: 'home.testimonials.item2.text', value: 'Подключила VPN на телефоне по QR-коду.' }
+  ]))
+
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Подключите VPN по ссылке или QR-коду' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Подписка на сайте и в Telegram' })).toBeVisible()
+  const catalog = page.locator('#pricing')
+  await expect(catalog.getByRole('heading', { name: tariffs[0].name })).toBeVisible()
+  await expect(catalog.getByText('299 ₽ за 30 дн.')).toBeVisible()
+  const reviews = page.locator('#testimonials')
+  await expect(reviews.getByText('Подключила VPN на телефоне по QR-коду.')).toBeVisible()
+  await expect(reviews.getByText('Алексей')).toHaveCount(0)
+})
+
+test('home explains when the catalog is empty or temporarily unavailable', async ({ page }) => {
+  const api = await mockPublicApi(page)
+  api.failTariffsLoad()
+
+  await page.goto('/')
+  const catalog = page.locator('#pricing')
+  await expect(catalog.getByRole('alert')).toContainText('Не удалось загрузить тарифы')
+  await expect(catalog.getByText('Сейчас нет доступных тарифов')).toHaveCount(0)
+  expect(api.getPublicLoadRequestCounts().tariffs).toBe(1)
+
+  api.allowTariffsLoad()
+  await catalog.getByRole('button', { name: 'Повторить загрузку тарифов' }).click()
+  await expect(catalog.getByRole('heading', { name: tariffs[0].name })).toBeVisible()
+  await expect(catalog.getByRole('alert')).toHaveCount(0)
+  expect(api.getPublicLoadRequestCounts().tariffs).toBe(2)
+
+  await page.route('**/api/public/tariffs', (route) => fulfillJson(route, []))
+  await page.reload()
+  await expect(catalog.getByText('Сейчас нет доступных тарифов')).toBeVisible()
+  await expect(catalog.getByRole('alert')).toHaveCount(0)
+})
+
 test('public tariffs and account each claim one managed content load under StrictMode', async ({ page }) => {
   const api = await mockPublicApi(page)
   api.delayHomeContent(150)
@@ -718,6 +763,7 @@ test('public checkout ignores duplicate clicks and completion after leaving tari
   })
   await expect.poll(() => api.getCheckoutRequestCounts().checkout).toBe(1)
 
+  await openTopbarMenu(page)
   await page.getByRole('link', { name: 'Помощь' }).click()
   await expect(page).toHaveURL(/\/help$/)
   api.releaseCheckout()
@@ -784,7 +830,7 @@ test('public account actions are single-flight and preserve newer reset input', 
     form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
   })
-  await expect(page.getByText('Public E2E').first()).toBeVisible()
+  await expect(page.getByRole('main').getByText('Public E2E', { exact: true })).toBeVisible()
   expect(api.getAccountRequestCounts()).toEqual({ register: 0, login: 1, forgotPassword: 1, resetPassword: 1, logout: 0 })
 })
 
@@ -798,7 +844,7 @@ test('public can hydrate the same login token after a duplicate-safe logout', as
     await authPanel.getByLabel('Email').fill('public@example.test')
     await authPanel.getByRole('textbox', { name: 'Пароль', exact: true }).fill('Password123!')
     await authPanel.getByRole('button', { name: 'Войти' }).click()
-    await expect(page.getByText('Public E2E').first()).toBeVisible()
+    await expect(page.getByRole('main').getByText('Public E2E', { exact: true })).toBeVisible()
   }
 
   await login()
@@ -829,7 +875,7 @@ test('public account discards an unsafe persisted checkout before authorized req
   const api = await mockPublicApi(page)
 
   await page.goto('/account')
-  await expect(page.getByText('Public E2E').first()).toBeVisible()
+  await expect(page.getByRole('main').getByText('Public E2E', { exact: true })).toBeVisible()
   await expect(page.getByText('Injected tariff')).toHaveCount(0)
   await expect.poll(api.getCheckoutRequestCounts).toEqual({ checkout: 0, claim: 0, paymentInit: 0 })
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('vpn-platform-pending-checkout'))).toBeNull()
@@ -845,7 +891,7 @@ test('public restored session performs one rotating refresh under StrictMode', a
   api.rejectProfileForAccessToken('public-access-token', 401, 'expired access token')
 
   await page.goto('/account')
-  await expect(page.getByText('Public E2E').first()).toBeVisible()
+  await expect(page.getByRole('main').getByText('Public E2E', { exact: true })).toBeVisible()
   await expect.poll(api.getSessionRequestCounts).toEqual({
     profile: 2,
     refresh: 1,
@@ -883,7 +929,7 @@ test('public restored session preserves tokens and retries profile after a trans
 
   api.allowProfileRequests()
   await page.getByRole('button', { name: 'Повторить проверку' }).click()
-  await expect(page.getByText('Public E2E').first()).toBeVisible()
+  await expect(page.getByRole('main').getByText('Public E2E', { exact: true })).toBeVisible()
   await expect.poll(api.getSessionRequestCounts).toEqual({
     profile: 2,
     refresh: 0,
@@ -918,6 +964,17 @@ test('public logout invalidates a delayed refresh response', async ({ page }) =>
   })
 })
 
+async function startSignedInPurchase(page: Page) {
+  await page.goto('/tariffs')
+  await openTopbarMenu(page)
+  const accountLink = page.getByRole('link', { name: /Привет, Public E2E/ })
+  await expect(accountLink).toBeVisible()
+  if (await page.getByRole('button', { name: 'Меню', exact: true }).isVisible()) {
+    await accountLink.press('Escape')
+  }
+  await page.getByRole('button', { name: 'Купить' }).first().click()
+}
+
 test('authenticated public checkout owns one claim and payment initialization', async ({ page }) => {
   await page.addInitScript(() => {
     sessionStorage.setItem('vpn-platform-public-token', 'public-access-token')
@@ -927,9 +984,7 @@ test('authenticated public checkout owns one claim and payment initialization', 
   api.delayCheckoutClaim(150)
   api.failNextPaymentInit()
 
-  await page.goto('/tariffs')
-  await expect(page.getByRole('link', { name: /Привет, Public E2E/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Купить' }).first().click()
+  await startSignedInPurchase(page)
 
   await expect(page).toHaveURL(/\/account$/)
   await expect(page.getByRole('alert').filter({ hasText: 'Не удалось выполнить запрос. Попробуйте еще раз.' })).toBeVisible()
@@ -975,9 +1030,7 @@ test('public removes the payment link when the completed checkout order expires 
   const api = await mockPublicApi(page)
   api.returnExpiringCheckoutOrder()
 
-  await page.goto('/tariffs')
-  await expect(page.getByRole('link', { name: /Привет, Public E2E/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Купить' }).first().click()
+  await startSignedInPurchase(page)
 
   await expect(page).toHaveURL(/\/account$/)
   await expect(page.getByRole('heading', { name: 'Последняя покупка' })).toBeVisible()
@@ -999,9 +1052,7 @@ test('public checkout does not initialize payment for an expired claimed order',
   const api = await mockPublicApi(page)
   api.returnExpiredCheckoutOrder()
 
-  await page.goto('/tariffs')
-  await expect(page.getByRole('link', { name: /Привет, Public E2E/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Купить' }).first().click()
+  await startSignedInPurchase(page)
 
   await expect(page).toHaveURL(/\/account$/)
   await expect(page.getByRole('heading', { name: 'Срок оплаты заказа истёк' })).toBeVisible()
@@ -1024,9 +1075,7 @@ test('public updates a failed payment retry when its claimed order expires witho
   api.returnExpiringCheckoutOrder()
   api.failNextPaymentInit()
 
-  await page.goto('/tariffs')
-  await expect(page.getByRole('link', { name: /Привет, Public E2E/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Купить' }).first().click()
+  await startSignedInPurchase(page)
 
   await expect(page).toHaveURL(/\/account$/)
   await expect(page.getByText('ID заказа: public-order')).toBeVisible()
@@ -1048,9 +1097,7 @@ test('public checkout does not claim an expired checkout session', async ({ page
   const api = await mockPublicApi(page)
   api.returnExpiredCheckoutSession()
 
-  await page.goto('/tariffs')
-  await expect(page.getByRole('link', { name: /Привет, Public E2E/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Купить' }).first().click()
+  await startSignedInPurchase(page)
 
   await expect(page).toHaveURL(/\/account$/)
   await expect(page.getByRole('heading', { name: 'Срок оформления покупки истёк' })).toBeVisible()
@@ -1104,9 +1151,7 @@ test('public checkout resolves an already completed claimed order without a stal
   const api = await mockPublicApi(page)
   api.returnClaimedCheckoutOrderStatus('Completed')
 
-  await page.goto('/tariffs')
-  await expect(page.getByRole('link', { name: /Привет, Public E2E/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Купить' }).first().click()
+  await startSignedInPurchase(page)
 
   await expect(page).toHaveURL(/\/account$/)
   await expect(page.getByRole('heading', { name: 'Покупка завершена' })).toBeVisible()
@@ -1130,9 +1175,7 @@ test('public checkout result cannot cross a logout and login boundary', async ({
   const api = await mockPublicApi(page)
   api.allowProfileRequests()
 
-  await page.goto('/tariffs')
-  await expect(page.getByRole('link', { name: /Привет, Public E2E/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Купить' }).first().click()
+  await startSignedInPurchase(page)
   await expect(page).toHaveURL(/\/account$/)
   await expect(page.getByRole('heading', { name: 'Последняя покупка' })).toBeVisible()
   await expect(page.getByText('ID платежа: public-payment')).toBeVisible()
@@ -1145,7 +1188,7 @@ test('public checkout result cannot cross a logout and login boundary', async ({
   await authPanel.getByLabel('Email').fill('public@example.test')
   await authPanel.getByRole('textbox', { name: 'Пароль', exact: true }).fill('Password123!')
   await authPanel.getByRole('button', { name: 'Войти' }).click()
-  await expect(page.getByText('Public E2E').first()).toBeVisible()
+  await expect(page.getByRole('main').getByText('Public E2E', { exact: true })).toBeVisible()
 
   await expect(page.getByRole('heading', { name: 'Последняя покупка' })).toHaveCount(0)
   await expect(page.getByText('ID заказа: public-order')).toHaveCount(0)
@@ -1166,9 +1209,7 @@ test('public checkout ignores a late payment response after logout', async ({ pa
   const api = await mockPublicApi(page)
   api.delayNextPaymentInit(500)
 
-  await page.goto('/tariffs')
-  await expect(page.getByRole('link', { name: /Привет, Public E2E/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Купить' }).first().click()
+  await startSignedInPurchase(page)
   await expect(page).toHaveURL(/\/account$/)
   await expect.poll(api.getCheckoutRequestCounts).toEqual({ checkout: 1, claim: 1, paymentInit: 1 })
   await page.getByRole('button', { name: 'Выйти' }).click()
@@ -1217,14 +1258,34 @@ test('public route transitions update metadata and focus page content', async ({
   await mockPublicApi(page)
 
   await page.goto('/')
-  await expect(page).toHaveTitle('VPN Platform — быстрый VPN-доступ с автоматической выдачей')
+  await expect(page).toHaveTitle('VPN Platform — VPN-подписка и ключ подключения')
 
+  const menu = page.getByRole('button', { name: 'Меню', exact: true })
+  if (await menu.isVisible()) {
+    const navigation = page.getByRole('navigation', { name: 'Основная навигация' })
+    await expect(navigation).toBeHidden()
+    await menu.press('Enter')
+    await expect(navigation).toBeVisible()
+    await menu.press('Escape')
+    await expect(navigation).toBeHidden()
+    await expect(menu).toBeFocused()
+    await menu.press('Enter')
+    await navigation.getByRole('link', { name: 'FAQ' }).press('Escape')
+    await expect(navigation).toBeHidden()
+    await expect(menu).toBeFocused()
+    await menu.click()
+    await page.mouse.click(6, 100)
+    await expect(navigation).toBeHidden()
+  }
+
+  await openTopbarMenu(page)
   await page.getByRole('link', { name: 'Тарифы', exact: true }).click()
   await expect(page).toHaveURL(/\/tariffs$/)
   await expect(page).toHaveTitle('Тарифы — VPN Platform')
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /тариф/i)
   await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('main-content')
 
+  await openTopbarMenu(page)
   await page.getByRole('link', { name: 'FAQ', exact: true }).click()
   await expect(page).toHaveTitle('FAQ — VPN Platform')
   await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('main-content')
@@ -1251,6 +1312,7 @@ test('public website covers landing, tariffs, FAQ and checkout start', async ({ 
   await expect(page.getByText('Публичный E2E проверяет главную, тарифы, FAQ и старт покупки.')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Как оплатить VPN?' })).toBeVisible()
 
+  await openTopbarMenu(page)
   await page.getByRole('link', { name: 'Тарифы', exact: true }).click()
   await expect(page).toHaveURL(/\/tariffs$/)
   await expect(page.getByRole('heading', { name: 'Тарифы' })).toBeVisible()
@@ -1288,6 +1350,7 @@ test('public website covers landing, tariffs, FAQ and checkout start', async ({ 
     paymentProvider: 'YooKassa'
   })
 
+  await openTopbarMenu(page)
   await page.getByRole('link', { name: 'FAQ' }).click()
   await expect(page).toHaveURL(/\/faq$/)
   await expect(page.getByRole('heading', { name: 'Вопросы и ответы' })).toBeVisible()
@@ -1295,6 +1358,7 @@ test('public website covers landing, tariffs, FAQ and checkout start', async ({ 
   await expect(page.getByText('Когда появится подключение?')).toBeVisible()
   await expect(page.getByText('Как оплатить VPN?')).not.toBeVisible()
 
+  await openTopbarMenu(page)
   await page.getByRole('link', { name: 'Аккаунт' }).click()
   await page.getByRole('tab', { name: 'Регистрация' }).click()
   const authPanel = page.locator('#public-auth-panel')
@@ -1307,7 +1371,7 @@ test('public website covers landing, tariffs, FAQ and checkout start', async ({ 
   await authPanel.getByRole('button', { name: 'Создать аккаунт' }).click()
   const registrationRequest = await registrationRequestPromise
   expect(registrationRequest.postDataJSON()).toMatchObject({ referralCode: 'PUBLIC-REF' })
-  await expect(page.getByText('Public E2E').first()).toBeVisible()
+  await expect(page.getByRole('main').getByText('Public E2E', { exact: true })).toBeVisible()
   const rejectedPaymentLinkAlert = page.getByRole('alert').filter({ hasText: 'Сервер вернул JSON-ответ с некорректными данными' })
   await expect(rejectedPaymentLinkAlert).toBeVisible()
   await expect(page.getByRole('link', { name: 'Открыть оплату в новой вкладке' })).toHaveCount(0)
@@ -1350,7 +1414,7 @@ test('public website covers landing, tariffs, FAQ and checkout start', async ({ 
   await authPanel.getByLabel('Email').fill('public@example.test')
   await authPanel.getByRole('textbox', { name: 'Пароль', exact: true }).fill('ChangedPassword123!')
   await authPanel.getByRole('button', { name: 'Войти' }).click()
-  await expect(page.getByText('Public E2E').first()).toBeVisible()
+  await expect(page.getByRole('main').getByText('Public E2E', { exact: true })).toBeVisible()
   api.failLogout()
   await page.getByRole('button', { name: 'Выйти' }).click()
   await expect(page.getByText('Локальная сессия завершена, но отзыв серверной сессии не подтверждён. На чужом устройстве измените пароль из доверенного браузера.')).toBeVisible()

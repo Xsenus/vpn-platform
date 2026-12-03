@@ -25,7 +25,7 @@ import {
   validatePasswordResetConfirm,
   validatePasswordResetRequest
 } from '@vpn-platform/api-client'
-import { Card, CodeBlock, CopyButton, EmptyState, ErrorBlock, ExternalLinkActions, formatReferralRewardType, formatReferralRewardValue, formatStatusLabel, LoadingBlock, PageShell, PasswordField, PrimaryButton, QrCodePreview, SegmentedTabs, SkipLink, StatTile, StatusBadge, ValidationModeBadge } from '@vpn-platform/ui'
+import { Card, CodeBlock, CopyButton, EmptyState, ErrorBlock, ExternalLinkActions, formatReferralRewardType, formatReferralRewardValue, formatStatusLabel, LoadingBlock, PageShell, PasswordField, PrimaryButton, QrCodePreview, SegmentedTabs, SkipLink, StatTile, StatusBadge, TopbarNavigation, ValidationModeBadge } from '@vpn-platform/ui'
 import { AppVersionGate } from './AppVersion'
 import { buildCabinetSummary, getAccessQrAvailability, getCabinetAccessTerminalReason, getEffectiveSubscriptionStatus, getNextCabinetAccessExpiryDelay, getSubscriptionAccessExpiry, getSubscriptionRenewalAvailability, isCurrentSubscription } from './cabinet-dashboard'
 import { formatCabinetDate, formatCabinetDateTime } from './cabinet-date'
@@ -1193,12 +1193,12 @@ export function App() {
       <SkipLink />
       <header className="topbar">
         <a className="app-brand" href={isTelegramMiniApp ? '#cabinet-home' : publicWebUrl}>VPN Platform</a>
-        <nav aria-label="Основная навигация">
+        <TopbarNavigation>
           {(!isTelegramMiniApp || profile) && <a href={tariffsHref}>Тарифы</a>}
           {isTelegramMiniApp ? <a href="#user-help">Помощь</a> : <a href={`${publicWebUrl}/help`}>Помощь</a>}
           <a className="active" href={isTelegramMiniApp ? '#cabinet-home' : '/'} aria-current="page">Кабинет</a>
           {token && <button type="button" className="nav-button" onClick={() => setAppVersionOpenSignal((value) => value + 1)}>Что нового</button>}
-        </nav>
+        </TopbarNavigation>
       </header>
 
       <PageShell title="Личный кабинет">
@@ -1211,7 +1211,7 @@ export function App() {
       </div>
 
       {cabinetDataReady && hasCabinetMetricData && (
-        <div className="grid section">
+        <div className="grid section cabinet-stats">
           {!hasCabinetLoadError('subscriptions') && <StatTile label="Активных подписок" value={activeSubscriptions} />}
           {!hasCabinetLoadError('orders') && <StatTile label="Всего заказов" value={orders.length} />}
           {!hasCabinetLoadError('referrals') && <StatTile label="Реферальных начислений" value={referrals.length} />}

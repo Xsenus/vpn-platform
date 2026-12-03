@@ -1183,7 +1183,7 @@ public class TelegramBotService
 
         await QueueTelegramNotificationAsync(account.TelegramUserId, "own_vps_request_created", $"Заявка VPN на своём VPS создана. Run ID: {result.Value.Id}. Precheck поставлен в очередь в safe validation mode. Live SSH/deploy не запускается.", cancellationToken, BuildOwnVpsStatusKeyboard(result.Value.Id));
         await _db.SaveChangesAsync(cancellationToken);
-        return new RouteResult($"Заявка создана ✅\nRun ID: {result.Value.Id}\nСтатус: precheck_queued\n\nValidation mode: live SSH/deploy не выполняется без explicit flag. Я сообщу о результате precheck/deploy отдельным уведомлением. Секреты не будут отправлены обратно в чат.", chatId, BuildOwnVpsStatusKeyboard(result.Value.Id));
+        return new RouteResult($"Заявка создана\nНомер заявки: {result.Value.Id}\nСтатус: ожидает проверки\n\nSSH-подключение и развёртывание доступны после включения в настройках. Результат придёт отдельным уведомлением.", chatId, BuildOwnVpsStatusKeyboard(result.Value.Id));
     }
 
     private string ProtectProvisioningCredential(string credential)
@@ -2144,8 +2144,18 @@ public class TelegramBotService
         var lines = subscriptions.Select(x =>
         {
             var tariffName = x.Tariff?.Name ?? x.TariffId.ToString("N")[..8];
-            var marker = x.Status == SubscriptionStatus.Active && x.EndAt >= _clock.UtcNow ? "✅" : x.Status == SubscriptionStatus.Expired ? "⌛" : "•";
-            return $"{marker} {tariffName}\nПодписка: {x.Id}\nСтатус: {x.Status}\nДействует до: {x.EndAt:yyyy-MM-dd HH:mm} UTC";
+            var status = x.Status switch
+            {
+                SubscriptionStatus.PendingActivation => "ожидает активации",
+                SubscriptionStatus.Active when x.EndAt >= _clock.UtcNow => "активна",
+                SubscriptionStatus.Active or SubscriptionStatus.Expired => "истекла",
+                SubscriptionStatus.GracePeriod => "льготный период",
+                SubscriptionStatus.Suspended => "приостановлена",
+                SubscriptionStatus.Cancelled => "отменена",
+                SubscriptionStatus.Blocked => "заблокирована",
+                _ => "уточняется"
+            };
+            return $"{tariffName}\nПодписка: {x.Id}\nСтатус: {status}\nДействует до: {x.EndAt:yyyy-MM-dd HH:mm} UTC";
         });
         return "Мои подписки:\n\n" + string.Join("\n\n", lines);
     }
@@ -2527,9 +2537,9 @@ public class TelegramBotService
         var tariffName = subscription?.Tariff?.Name ?? order.TariffId.ToString("N")[..8];
         var until = subscription is null ? "—" : subscription.EndAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC";
         var accessUri = access is null || string.IsNullOrWhiteSpace(access.AccessUri) ? "Доступ готовится. Мы отправим ключ отдельным сообщением." : access.AccessUri;
-        var qrPayload = access is null || string.IsNullOrWhiteSpace(access.QrCodePath) ? "QR payload пока не создан." : access.QrCodePath;
+        var qrPayload = access is null || string.IsNullOrWhiteSpace(access.QrCodePath) ? "QR-код готовится." : access.QrCodePath;
 
-        return $"Оплата получена ✅\nЗаказ: {order.Id}\nТариф: {tariffName}\nПодписка действует до: {until}\n\nВаш VPN URI:\n{accessUri}\n\nQR payload:\n{qrPayload}\n\nИнструкция: импортируйте URI или QR payload в совместимый VLESS/Xray-клиент. Не пересылайте ключ третьим лицам. Если возникнут проблемы — нажмите «Поддержка».";
+        return $"Оплата получена\nЗаказ: {order.Id}\nТариф: {tariffName}\nПодписка действует до: {until}\n\nСсылка для VPN-клиента\n{accessUri}\n\nДанные для QR-кода\n{qrPayload}\n\nИмпортируйте ссылку или QR-код в VLESS/Xray-клиент. Храните ключ у себя. Если нужна помощь, нажмите «Поддержка».";
     }
 
     private static string BuildConfirmOrderKeyboard(Guid tariffId)

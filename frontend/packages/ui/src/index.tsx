@@ -36,6 +36,63 @@ export function PageShell({ title, children }: PropsWithChildren<{ title: string
   )
 }
 
+export function TopbarNavigation({ children }: PropsWithChildren) {
+  const [expanded, setExpanded] = useState(false)
+  const navigationId = useId()
+  const button = useRef<HTMLButtonElement>(null)
+  const navigation = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    if (!expanded) return
+
+    const dismissOnOutsidePress = (event: PointerEvent) => {
+      const target = event.target
+      if (!(target instanceof Node) || button.current?.closest('[inert]')) return
+      if (!button.current?.contains(target) && !navigation.current?.contains(target)) {
+        setExpanded(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', dismissOnOutsidePress)
+    return () => document.removeEventListener('pointerdown', dismissOnOutsidePress)
+  }, [expanded])
+
+  const closeOnEscape = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Escape' || !expanded) return
+    event.preventDefault()
+    setExpanded(false)
+    button.current?.focus()
+  }
+
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="topbar-menu"
+        aria-controls={navigationId}
+        aria-expanded={expanded}
+        onClick={() => setExpanded((current) => !current)}
+        onKeyDown={closeOnEscape}
+      >
+        Меню
+      </button>
+      <nav
+        ref={navigation}
+        id={navigationId}
+        aria-label="Основная навигация"
+        data-expanded={expanded}
+        onClick={(event) => {
+          if (expanded && event.target instanceof Element && event.target.closest('a')) setExpanded(false)
+        }}
+        onKeyDown={closeOnEscape}
+      >
+        {children}
+      </nav>
+    </>
+  )
+}
+
 export function SkipLink({ href = '#main-content', label = 'Перейти к содержимому', updateHash = true }: { href?: string; label?: string; updateHash?: boolean }) {
   const activate = (event: React.MouseEvent<HTMLAnchorElement> | React.KeyboardEvent<HTMLAnchorElement>) => {
     if (!href.startsWith('#')) return
