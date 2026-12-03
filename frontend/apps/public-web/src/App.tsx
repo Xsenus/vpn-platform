@@ -17,7 +17,7 @@ import {
   validatePasswordResetConfirm,
   validatePasswordResetRequest
 } from '@vpn-platform/api-client'
-import { Card, EmptyState, ErrorBlock, ExternalLinkActions, LoadingBlock, PageShell, PasswordField, PrimaryButton, SegmentedTabs, SkipLink, StatTile, StatusBadge, ValidationModeBadge } from '@vpn-platform/ui'
+import { Card, EmptyState, ErrorBlock, ExternalLinkActions, LoadingBlock, PageShell, PasswordField, PrimaryButton, SegmentedTabs, SkipLink, StatTile, StatusBadge, TopbarNavigation, ValidationModeBadge } from '@vpn-platform/ui'
 import { FAQ_ALL_CATEGORY, filterFaqItems, getFaqCategories, normalizeFaqCategory } from './faq-utils'
 import { getPendingCheckoutSessionAvailability, isCheckoutSessionExpiredError, parsePendingCheckout, type PendingCheckout } from './pending-checkout'
 import { canOpenCheckoutPayment, canStartCheckout, getCheckoutErrorMessage, getCheckoutUnavailableReason, getNextPublicCheckoutExpiryDelay, getPendingCheckoutOrderAvailability, getPublicListState, getTariffFeatures as tariffFeatures } from './public-page-state'
@@ -100,57 +100,28 @@ function readPendingCheckout(): PendingCheckout | null {
   return pendingCheckout
 }
 
-const landingPlans = [
-  {
-    name: 'Start',
-    price: 'от 299 ₽',
-    description: 'Для одного пользователя и быстрой проверки сервиса.',
-    features: ['1-2 устройства', 'Автовыдача доступа', 'Личный кабинет']
-  },
-  {
-    name: 'Standard',
-    price: 'от 490 ₽',
-    description: 'Оптимальный тариф для регулярного использования.',
-    features: ['До 3 устройств', 'Telegram-уведомления', 'Промокоды и продления']
-  },
-  {
-    name: 'Premium',
-    price: 'от 790 ₽',
-    description: 'Для семьи, команды или нескольких устройств.',
-    features: ['До 5 устройств', 'Приоритетные серверы', 'Быстрая поддержка']
-  }
-]
-
+const homeRouteMetadata = getPublicRouteMetadata('/')
 const defaultHomeContent: Record<string, string> = {
-  'home.hero.eyebrow': 'VPN Platform',
-  'home.hero.title': 'Быстрый VPN-доступ с оплатой и автоматической выдачей',
-  'home.hero.subtitle': 'Выберите тариф, оплатите удобным способом и получите готовую ссылку подключения. Платформа объединяет витрину, личный кабинет, Telegram-бота, платежи, тарифы и управление серверами.',
+  'home.hero.eyebrow': '',
+  'home.hero.title': 'Подключите VPN по ссылке или QR-коду',
+  'home.hero.subtitle': 'Выберите тариф и оплатите подписку. Ссылка и QR-код появятся в личном кабинете.',
   'home.hero.primaryCta': 'Выбрать тариф',
-  'home.hero.secondaryCta': 'Войти или зарегистрироваться',
-  'home.seo.title': 'VPN Platform — быстрый VPN-доступ с автоматической выдачей',
-  'home.seo.description': 'Купите VPN-доступ онлайн: тарифы, оплата, личный кабинет, Telegram-бот и автоматическая выдача подключения.',
-  'home.features.title': 'Все ключевые сценарии продажи VPN в одной системе',
-  'home.features.subtitle': 'Лендинг ведет пользователя к тарифу, кабинет помогает завершить покупку, а админка дает контроль над тарифами, провайдерами, ботами, серверами и выдачей доступа.',
-  'home.features.item1': 'Автоматическая выдача VPN-доступа после подтверждения оплаты.',
-  'home.features.item2': 'Тарифы, платежи, Telegram-боты и серверы управляются из админки.',
-  'home.features.item3': 'Поддержка нескольких платежных провайдеров и безопасного sandbox-режима.',
-  'home.features.item4': 'Личный кабинет хранит заказы, ссылки подключения и статус подписки.',
-  'home.pricing.title': 'Понятные планы для разных сценариев',
-  'home.network.title': 'Глобальная логика VPN-сервиса без ручной рутины',
-  'home.network.subtitle': 'Подключайте свои VPS, панели 3x-ui и правила выдачи доступов. Пользователь видит простой продукт, администратор управляет инфраструктурой.',
-  'home.testimonials.title': 'Пользовательский путь остается простым',
-  'home.testimonials.item1.name': 'Алексей',
-  'home.testimonials.item1.role': 'предприниматель',
-  'home.testimonials.item1.text': 'Оплатил тариф, получил ссылку подключения и сразу добавил ее на телефон и ноутбук.',
-  'home.testimonials.item2.name': 'Марина',
-  'home.testimonials.item2.role': 'удаленная работа',
-  'home.testimonials.item2.text': 'Понравилось, что не нужно писать в поддержку после оплаты: доступ появляется автоматически.',
-  'home.testimonials.item3.name': 'Игорь',
-  'home.testimonials.item3.role': 'администратор сервиса',
-  'home.testimonials.item3.text': 'В админке видно пользователей, платежи, тарифы и состояние VPN-серверов в одном месте.',
-  'home.finalCta.title': 'Готовы проверить покупку VPN?',
-  'home.finalCta.subtitle': 'Начните с тарифа или войдите в кабинет, чтобы привязать заказ и получить ссылку подключения.',
-  'home.footer.text': 'VPN Platform объединяет продажи, оплату, выдачу и поддержку VPN-доступов в одном интерфейсе.',
+  'home.hero.secondaryCta': 'Войти в кабинет',
+  'home.seo.title': homeRouteMetadata.title,
+  'home.seo.description': homeRouteMetadata.description,
+  'home.features.title': 'Управляйте подпиской в кабинете',
+  'home.features.subtitle': 'Откройте кабинет на сайте или в Telegram.',
+  'home.features.item1': 'После оплаты в кабинете появится VPN-ключ.',
+  'home.features.item2': 'Ссылка и QR-код доступны на странице подписки.',
+  'home.features.item3': 'В кабинете видны срок действия подписки и история оплат.',
+  'home.features.item4': 'Если нужна помощь, напишите в поддержку из кабинета.',
+  'home.pricing.title': 'Тарифы',
+  'home.network.title': 'Как подключиться',
+  'home.network.subtitle': 'Импортируйте ссылку или QR-код в совместимый VPN-клиент.',
+  'home.testimonials.title': 'Отзывы',
+  'home.finalCta.title': 'Выберите тариф VPN',
+  'home.finalCta.subtitle': 'Если у вас уже есть подписка, откройте кабинет, чтобы посмотреть ключ или продлить доступ.',
+  'home.footer.text': 'VPN-доступ и управление подпиской на сайте и в Telegram.',
   'home.footer.support': 'Поддержка доступна через личный кабинет и Telegram-бота.',
   'home.errors.tariffsLoad': 'Не удалось загрузить тарифы. Обновите страницу или попробуйте позже.',
   'home.errors.paymentProvidersLoad': 'Не удалось загрузить способы оплаты. Покупка временно недоступна.',
@@ -169,9 +140,35 @@ const defaultHomeContent: Record<string, string> = {
   'home.checkout.copyPaymentLink': 'Скопировать ссылку'
 }
 
+// Earlier installations may still store the original demo copy in the CMS.
+const legacyHomeDefaults: Readonly<Record<string, string>> = {
+  'home.hero.eyebrow': 'VPN Platform',
+  'home.hero.title': 'Быстрый VPN-доступ с оплатой и автоматической выдачей',
+  'home.hero.subtitle': 'Выберите тариф, оплатите удобным способом и получите готовую ссылку подключения. Платформа объединяет витрину, личный кабинет, Telegram-бота, платежи, тарифы и управление серверами.',
+  'home.hero.secondaryCta': 'Войти или зарегистрироваться',
+  'home.seo.title': 'VPN Platform — быстрый VPN-доступ с автоматической выдачей',
+  'home.seo.description': 'Купите VPN-доступ онлайн: тарифы, оплата, личный кабинет, Telegram-бот и автоматическая выдача подключения.',
+  'home.features.title': 'Все ключевые сценарии продажи VPN в одной системе',
+  'home.features.subtitle': 'Лендинг ведет пользователя к тарифу, кабинет помогает завершить покупку, а админка дает контроль над тарифами, провайдерами, ботами, серверами и выдачей доступа.',
+  'home.features.item1': 'Автоматическая выдача VPN-доступа после подтверждения оплаты.',
+  'home.features.item2': 'Тарифы, платежи, Telegram-боты и серверы управляются из админки.',
+  'home.features.item3': 'Поддержка нескольких платежных провайдеров и безопасного sandbox-режима.',
+  'home.features.item4': 'Личный кабинет хранит заказы, ссылки подключения и статус подписки.',
+  'home.pricing.title': 'Понятные планы для разных сценариев',
+  'home.network.title': 'Глобальная логика VPN-сервиса без ручной рутины',
+  'home.network.subtitle': 'Подключайте свои VPS, панели 3x-ui и правила выдачи доступов. Пользователь видит простой продукт, администратор управляет инфраструктурой.',
+  'home.testimonials.title': 'Пользовательский путь остается простым',
+  'home.finalCta.title': 'Готовы проверить покупку VPN?',
+  'home.finalCta.subtitle': 'Начните с тарифа или войдите в кабинет, чтобы привязать заказ и получить ссылку подключения.',
+  'home.footer.text': 'VPN Platform объединяет продажи, оплату, выдачу и поддержку VPN-доступов в одном интерфейсе.',
+  'home.testimonials.item1.text': 'Оплатил тариф, получил ссылку подключения и сразу добавил ее на телефон и ноутбук.',
+  'home.testimonials.item2.text': 'Понравилось, что не нужно писать в поддержку после оплаты: доступ появляется автоматически.',
+  'home.testimonials.item3.text': 'В админке видно пользователей, платежи, тарифы и состояние VPN-серверов в одном месте.',
+}
+
 function mapContent(blocks: PublicSiteContentBlockDto[]) {
   return blocks.reduce<Record<string, string>>((acc, block) => {
-    if (block.key && block.value) acc[block.key] = block.value
+    if (block.key && block.value && block.value !== legacyHomeDefaults[block.key]) acc[block.key] = block.value
     return acc
   }, {})
 }
@@ -201,6 +198,7 @@ function useManagedHomeContent() {
 }
 
 function LandingHomePage({ profile }: { profile: UserProfileDto | null }) {
+  const [homeTariffs, setHomeTariffs] = useState<TariffDto[] | null>(null)
   const [homeFaq, setHomeFaq] = useState<FaqItem[]>([])
   const [homeFaqLoading, setHomeFaqLoading] = useState(true)
   const [homeFaqError, setHomeFaqError] = useState('')
@@ -238,6 +236,13 @@ function LandingHomePage({ profile }: { profile: UserProfileDto | null }) {
     if (!landingInitialLoadStartedRef.current) {
       landingInitialLoadStartedRef.current = true
       loadHomeFaq()
+      api.getTariffs()
+        .then((items) => {
+          if (landingMountedRef.current) setHomeTariffs(items.slice(0, 3))
+        })
+        .catch(() => {
+          if (landingMountedRef.current) setHomeTariffs([])
+        })
       api.getHomeContent()
         .then((items) => {
           if (landingMountedRef.current) setHomeContent({ ...defaultHomeContent, ...mapContent(items) })
@@ -266,7 +271,7 @@ function LandingHomePage({ profile }: { profile: UserProfileDto | null }) {
     <PageShell title="VPN Platform">
       <section className="landing-hero" id="about">
         <div className="landing-hero-copy">
-          <p className="eyebrow">{content('home.hero.eyebrow')}</p>
+          {content('home.hero.eyebrow') && <p className="eyebrow">{content('home.hero.eyebrow')}</p>}
           <h2>{content('home.hero.title')}</h2>
           <p>{content('home.hero.subtitle')}</p>
           <div className="hero-actions">
@@ -274,28 +279,24 @@ function LandingHomePage({ profile }: { profile: UserProfileDto | null }) {
             <Link to="/account" className="button button-ghost">{profile ? 'Открыть кабинет' : content('home.hero.secondaryCta')}</Link>
           </div>
         </div>
-        <div className="landing-hero-visual" aria-label="Схема автоматической выдачи VPN">
-          <div className="network-orbit">
-            <span className="network-node node-main">VPN</span>
-            <span className="network-node node-a">EU</span>
-            <span className="network-node node-b">US</span>
-            <span className="network-node node-c">TR</span>
-            <span className="network-node node-d">SG</span>
+        <figure className="landing-hero-visual">
+          <figcaption>Пример доступа в кабинете</figcaption>
+          <div className="landing-key-header">
+            <strong>VPN-доступ</strong>
+            <StatusBadge value="Active" />
           </div>
-          <div className="connection-card">
-            <span className="status-dot" />
-            <div>
-              <strong>Доступ готов</strong>
-              <small>оплата {'>'} подписка {'>'} ссылка</small>
-            </div>
+          <div className="landing-key-link">
+            <span>Ссылка подключения</span>
+            <code>vless://…@vpn.example.test:443</code>
           </div>
-        </div>
+          <small>Откройте ссылку или QR-код в VPN-клиенте</small>
+        </figure>
       </section>
 
-      <section className="landing-stats" aria-label="Показатели платформы">
-        <StatTile label="Пользователи" value="390+" hint="готовая модель витрины и кабинета" />
-        <StatTile label="Локации" value="20+" hint="серверы и панели управляются централизованно" />
-        <StatTile label="Серверы" value="50+" hint="подготовка VPS и 3x-ui через админку" />
+      <section className="landing-stats" aria-label="Как получить доступ">
+        <div><strong>Выберите тариф</strong><span>Посмотрите срок и условия подписки</span></div>
+        <div><strong>Оплатите подписку</strong><span>Выберите способ оплаты при покупке</span></div>
+        <div><strong>Получите VPN-ключ</strong><span>Откройте ссылку или QR-код в кабинете</span></div>
       </section>
 
       {profile && (
@@ -313,20 +314,6 @@ function LandingHomePage({ profile }: { profile: UserProfileDto | null }) {
       )}
 
       <section className="landing-section landing-feature-section" id="features">
-        <div className="landing-illustration" aria-hidden="true">
-          <div className="device-card device-card-primary">
-            <strong>WireGuard / VLESS</strong>
-            <span>подключение в один клик</span>
-          </div>
-          <div className="device-card device-card-secondary">
-            <strong>Telegram Bot</strong>
-            <span>покупка, продление, поддержка</span>
-          </div>
-          <div className="device-card device-card-tertiary">
-            <strong>Admin</strong>
-            <span>тарифы, платежи, серверы</span>
-          </div>
-        </div>
         <div className="landing-section-copy">
           <p className="eyebrow">Возможности</p>
           <h2>{content('home.features.title')}</h2>
@@ -339,69 +326,59 @@ function LandingHomePage({ profile }: { profile: UserProfileDto | null }) {
 
       <section className="landing-section landing-pricing-preview" id="pricing">
         <div className="landing-section-heading">
-          <p className="eyebrow">Тарифы</p>
           <h2>{content('home.pricing.title')}</h2>
-          <p>Реальные цены и доступные способы оплаты подтягиваются из API на странице тарифов.</p>
         </div>
-        <div className="plan-grid">
-          {landingPlans.map((plan, index) => (
-            <Card key={plan.name} className={index === 1 ? 'plan-card plan-card-featured' : 'plan-card'}>
-              <div className="plan-icon">{plan.name.slice(0, 1)}</div>
-              <h3>{plan.name}</h3>
-              <p className="muted">{plan.description}</p>
-              <ul className="feature-check-list compact">
-                {plan.features.map((feature) => <li key={feature}>{feature}</li>)}
-              </ul>
-              <p className="plan-price">{plan.price}<span>/ месяц</span></p>
-              <Link to="/tariffs" className={index === 1 ? 'button' : 'button button-ghost'}>Смотреть тарифы</Link>
-            </Card>
-          ))}
-        </div>
+        {homeTariffs === null && <LoadingBlock label="Загружаем тарифы" />}
+        {homeTariffs && homeTariffs.length > 0 && (
+          <div className="plan-grid">
+            {homeTariffs.map((tariff) => (
+              <Card key={tariff.id} className="plan-card">
+                <h3>{tariff.name}</h3>
+                <p className="muted">{tariff.description}</p>
+                <p className="plan-price">
+                  {tariff.price.toLocaleString('ru-RU')} {tariff.currency === 'RUB' ? '₽' : tariff.currency}
+                  <span> за {tariff.durationDays} дн.</span>
+                </p>
+              </Card>
+            ))}
+          </div>
+        )}
+        <Link to="/tariffs" className="button button-ghost">Посмотреть все тарифы</Link>
       </section>
 
       <section className="landing-section network-section">
         <div className="landing-section-heading">
-          <p className="eyebrow">Сеть</p>
           <h2>{content('home.network.title')}</h2>
           <p>{content('home.network.subtitle')}</p>
-        </div>
-        <div className="coverage-map" aria-label="Карта покрытия VPN-сети">
-          <span className="map-point point-eu">EU</span>
-          <span className="map-point point-us">US</span>
-          <span className="map-point point-tr">TR</span>
-          <span className="map-point point-sg">SG</span>
-          <span className="map-line line-a" />
-          <span className="map-line line-b" />
-          <span className="map-line line-c" />
+          <Link to="/help" className="button button-ghost">Инструкция по подключению</Link>
         </div>
       </section>
 
-      <section className="landing-section testimonials-section" id="testimonials">
-        <div className="landing-section-heading">
-          <p className="eyebrow">Отзывы</p>
-          <h2>{content('home.testimonials.title')}</h2>
-        </div>
-        <div className="testimonial-grid">
-          {testimonialItems.map((item) => (
-            <Card key={item.name} className="testimonial-card">
-              <div className="testimonial-head">
-                <span className="avatar">{item.name.slice(0, 1)}</span>
-                <div>
-                  <strong>{item.name}</strong>
-                  <small>{item.role}</small>
+      {testimonialItems.length > 0 && (
+        <section className="landing-section testimonials-section" id="testimonials">
+          <div className="landing-section-heading">
+            <h2>{content('home.testimonials.title')}</h2>
+          </div>
+          <div className="testimonial-grid">
+            {testimonialItems.map((item) => (
+              <Card key={item.name} className="testimonial-card">
+                <div className="testimonial-head">
+                  <div>
+                    <strong>{item.name}</strong>
+                    <small>{item.role}</small>
+                  </div>
                 </div>
-              </div>
-              <p>{item.text}</p>
-            </Card>
-          ))}
-        </div>
-      </section>
+                <p>{item.text}</p>
+              </Card>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="landing-section faq-preview-section">
         <div className="landing-section-heading">
           <p className="eyebrow">FAQ</p>
           <h2>Коротко о покупке и подключении</h2>
-          <p>Ответы управляются из админки и сразу обновляются на публичной странице.</p>
         </div>
         <div className="faq-preview-grid">
           {homeFaqLoading && <LoadingBlock label="Загружаем FAQ" />}
@@ -1539,13 +1516,13 @@ export function App() {
       <SkipLink />
       <header className="topbar">
         <Link className="app-brand" to="/">VPN Platform</Link>
-        <nav aria-label="Основная навигация">
+        <TopbarNavigation>
           <NavLink to="/">Главная</NavLink>
           <NavLink to="/tariffs">Тарифы</NavLink>
           <NavLink to="/help">Помощь</NavLink>
           <NavLink to="/faq">FAQ</NavLink>
           <NavLink to="/account">{navigationLabel}</NavLink>
-        </nav>
+        </TopbarNavigation>
       </header>
 
       <Routes>

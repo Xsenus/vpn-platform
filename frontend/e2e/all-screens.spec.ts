@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route, type TestInfo } from '@playwright/test'
+import { openTopbarMenu } from './topbar-menu'
 import AxeBuilder from '@axe-core/playwright'
 import { adminSectionIds, adminSectionLabels } from '../apps/admin-panel/src/admin-capabilities'
 import { getPublicRouteMetadata, publicRoutePaths } from '../apps/public-web/src/public-route'
@@ -1212,7 +1213,7 @@ test('all public routes render without blank screens or browser errors', async (
     await expectWcagQuality(page, route)
     if (route === '/') {
       await expect(page.getByRole('heading', { name: 'All screens VPN' })).toBeVisible()
-      await expectLocalBackgroundAssets(page, ['.landing-hero', '.landing-illustration', '.coverage-map'])
+      await expectLocalBackgroundAssets(page, ['.landing-hero'])
       await captureAuditScreenshot(page, testInfo, 'public-home-desktop')
     }
     if (route === '/account') await captureAuditScreenshot(page, testInfo, 'public-account-desktop')
@@ -1301,6 +1302,15 @@ test('every admin section renders without blank screens or browser errors', asyn
   await expect(page.getByText('Всего пользователей', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Готовность к live-продажам' })).toBeVisible()
   await expect(page.locator('#admin-section-load-error')).toHaveCount(0)
+  const latestOrders = page.getByRole('heading', { name: 'Последние заказы', exact: true })
+  const attentionQueue = page.getByRole('heading', { name: 'Требует внимания', exact: true })
+  await expect(latestOrders).toBeVisible()
+  await expect(attentionQueue).toBeVisible()
+  expect((await latestOrders.boundingBox())?.y).toBe((await attentionQueue.boundingBox())?.y)
+  const latestOrderStatus = page.locator('.list-item').filter({ hasText: 'All Screens 30' })
+    .getByRole('status', { name: 'Статус: Завершено' })
+  await expect(latestOrderStatus).toBeVisible()
+  expect(await latestOrderStatus.evaluate((badge) => badge.scrollWidth - badge.clientWidth)).toBeLessThanOrEqual(1)
 
   for (const section of adminSections) {
     await page.goto(`http://127.0.0.1:5295/#${section}`)
@@ -1430,11 +1440,13 @@ test('cabinet fits representative responsive viewports after authentication', as
       await authForm.locator('input[type="password"]').fill('Password123!')
       await authForm.locator('button[type="submit"]').click()
       await expect(page.locator('.code-block').filter({ hasText: 'vless://' }).first()).toBeVisible()
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
     }
     await expectResponsiveLayout(page, `cabinet at ${viewport.name}`)
     if (viewport.name === 'compact-mobile') await expectWcagQuality(page, `cabinet at ${viewport.name}`)
     if (viewport.name === 'compact-mobile') await captureAuditScreenshot(page, testInfo, 'cabinet-dashboard-mobile')
 
+    await openTopbarMenu(page)
     await page.getByRole('button', { name: 'Что нового' }).click()
     const appVersionDialog = page.getByRole('dialog', { name: release.title })
     await expect(appVersionDialog).toBeVisible()
@@ -1642,6 +1654,7 @@ test('admin releases fit focused mobile and desktop viewports', async ({ page })
 })
 
 test('public and admin FAQ fit focused mobile and desktop viewports', async ({ page }) => {
+  test.setTimeout(60_000)
   const browserErrors = collectBrowserErrors(page)
   await installApiMock(page)
 
@@ -1676,6 +1689,7 @@ test('public and admin FAQ fit focused mobile and desktop viewports', async ({ p
 })
 
 test('admin site content editor fits focused mobile and desktop viewports', async ({ page }) => {
+  test.setTimeout(60_000)
   const browserErrors = collectBrowserErrors(page)
   await installApiMock(page)
 

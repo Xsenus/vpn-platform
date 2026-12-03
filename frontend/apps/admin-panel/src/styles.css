@@ -62,9 +62,7 @@
 .admin-login-intro .eyebrow {
   color: #f87171;
   font-size: 12px;
-  font-weight: 850;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-weight: 600;
 }
 
 .admin-login-metrics {
@@ -135,7 +133,7 @@
   background: #f8fafc;
   color: #475569;
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 600;
 }
 
 .admin-login-form {
@@ -159,8 +157,7 @@
 
 .admin-login-session span {
   font-size: 12px;
-  font-weight: 850;
-  text-transform: uppercase;
+  font-weight: 600;
 }
 
 .admin-login-session strong {
@@ -210,13 +207,12 @@
 }
 
 .admin-sidebar {
-  border-color: rgba(219, 227, 239, 0.86);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.98));
+  border-color: var(--line);
+  background: var(--surface);
 }
 
 .admin-section-select {
-  display: grid;
+  display: none;
   gap: 4px;
   padding: 8px 12px;
   border: 1px solid var(--line);
@@ -238,7 +234,7 @@
 .admin-section-tabs,
 .admin-nav-group {
   display: grid;
-  gap: 6px;
+  gap: 4px;
 }
 
 .admin-section-tabs {
@@ -248,7 +244,7 @@
 }
 
 .admin-nav-group {
-  padding-top: 6px;
+  padding-top: 8px;
   border-top: 1px solid var(--line);
 }
 
@@ -257,17 +253,15 @@
 }
 
 .admin-nav-group-title {
-  padding: 5px 10px 2px;
+  padding: 4px 8px;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 850;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .admin-sidebar a {
   justify-content: space-between;
-  min-height: 42px;
+  min-height: 36px;
   border: 1px solid transparent;
 }
 
@@ -319,7 +313,7 @@
 .provider-extra-settings .form-label {
   color: #0f172a;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .provider-extra-settings .form-grid {
@@ -406,7 +400,7 @@
 .user-metric span {
   color: var(--muted);
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 600;
 }
 
 .user-metric strong {
@@ -461,7 +455,7 @@
 .scenario-tariff-picker .form-label {
   color: #0f172a;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .scenario-tariff-picker > small {
@@ -489,7 +483,7 @@
 
 .checkbox-list .checkbox-row span {
   min-width: 0;
-  font-weight: 750;
+  font-weight: 600;
 }
 
 .checkbox-list .checkbox-row small {
@@ -600,6 +594,14 @@
 
   .admin-section-tabs {
     display: none;
+  }
+
+  .admin-section-select {
+    display: grid;
+  }
+
+  #dashboard {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .release-item-editor {

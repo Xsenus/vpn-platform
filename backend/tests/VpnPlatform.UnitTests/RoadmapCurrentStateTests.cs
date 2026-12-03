@@ -7,8 +7,8 @@ namespace VpnPlatform.UnitTests;
 
 public class RoadmapCurrentStateTests
 {
-    private const string CurrentReleaseId = "2026-12-03-telegram-mini-app";
-    private const string CurrentVersion = "0.757.0";
+    private const string CurrentReleaseId = "2026-12-03-unslop-interface-review";
+    private const string CurrentVersion = "0.758.0";
 
     [Fact]
     public void Roadmap_Current_State_Should_Match_Latest_Local_Evidence()

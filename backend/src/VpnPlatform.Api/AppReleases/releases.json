@@ -17967,5 +17967,32 @@
         "text": "Roadmap progress is 784/798 closed, readiness 98.2%, 14 remaining, 13 open, 1 in progress and 0 blocked. Real VPS/staging/payment/3x-ui evidence is still required for acceptance."
       }
     ]
+  },
+  {
+    "releaseId": "2026-12-03-unslop-interface-review",
+    "version": "0.758.0",
+    "releasedAt": "2026-12-03T10:25:00+07:00",
+    "title": "Тарифы из каталога и компактное меню",
+    "summary": "На главной видны актуальные тарифы и пример VPN-ключа. На телефоне меню занимает одну кнопку, чтобы оставить место для форм и действий.",
+    "isActive": true,
+    "source": "agent",
+    "items": [
+      {
+        "type": "improved",
+        "text": "Главная показывает тарифы из каталога и объясняет, где получить ссылку или QR-код для подключения."
+      },
+      {
+        "type": "improved",
+        "text": "На телефоне меню сайта и кабинета можно открыть с клавиатуры. В Telegram Mini App и админке показатели занимают меньше места."
+      },
+      {
+        "type": "improved",
+        "text": "Сообщения Telegram-бота о подписках и платежах используют понятные подписи и статусы."
+      },
+      {
+        "type": "important",
+        "text": "Roadmap progress is 784/798 closed, readiness 98.2%, 14 remaining, 13 open, 1 in progress and 0 blocked. Real VPS/staging/payment/3x-ui evidence is still required for acceptance."
+      }
+    ]
   }
 ]

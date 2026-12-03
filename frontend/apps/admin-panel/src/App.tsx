@@ -440,7 +440,7 @@ function validateAdminLogin(email: string, password: string) {
 const adminSections = adminSectionIds.map((id) => [id, adminSectionLabels[id]] as const)
 
 const adminSectionDescriptions: Record<AdminSectionId, string> = {
-  dashboard: 'Сводка по продажам, инфраструктуре и очередям, чтобы быстро понять состояние платформы.',
+  dashboard: 'Продажи, инфраструктура и обращения в поддержку.',
   users: 'Пользователи, их подписки, платежи, VPN-доступы, обращения и реферальные начисления.',
   payments: 'Платежные провайдеры, готовность аккаунтов, платежи, возвраты и webhook-события.',
   tariffs: 'Тарифы, цены, описания, сценарии после оплаты и публикация на витрине.',
@@ -1328,8 +1328,6 @@ export function App() {
   const activeSectionLoadErrors = loadErrors.filter((item) => adminSectionLoadAreas[activeSection].includes(item.area))
   const activeSectionLoadFailed = activeSectionLoadErrors.length > 0
   const activeSectionIndex = Math.max(0, availableAdminSections.findIndex(([id]) => id === activeSection))
-  const previousAdminSection = activeSectionIndex > 0 ? availableAdminSections[activeSectionIndex - 1][0] : null
-  const nextAdminSection = activeSectionIndex < availableAdminSections.length - 1 ? availableAdminSections[activeSectionIndex + 1][0] : null
   const canWriteSection = (section: AdminSectionId) => adminSession ? canWriteAdminSection(adminSession.capabilities, section) : false
   const canWriteActiveSection = canWriteSection(activeSection)
   const canReadFinance = adminSession?.capabilities.financeRead === true
@@ -2129,7 +2127,7 @@ export function App() {
         setToken(response.accessToken)
         setRefreshToken(response.refreshToken)
         setPassword('')
-        setNotice('Сессия администратора открыта. Токены сохранены в sessionStorage и не показываются в UI.')
+        setNotice('Вы вошли в админ-панель.')
         await loadAll(response.accessToken, verifiedSession, { operationId })
       } catch (e) {
         if (!operationIsCurrent()) return
@@ -4235,7 +4233,6 @@ export function App() {
 
             <div id="admin-login-help" className="admin-login-checklist" aria-label="Проверка перед входом">
               <span>Пароль не показывается и не сохраняется.</span>
-              <span>Токены хранятся только в sessionStorage браузера.</span>
               <span>Опасные действия в админке требуют подтверждения.</span>
             </div>
 
@@ -4329,7 +4326,6 @@ export function App() {
               </div>
             ))}
           </div>
-          <small className="muted">Опасные действия требуют подтверждения. API не возвращает секреты.</small>
         </nav>
         <div id="admin-content" className="admin-main" tabIndex={-1}>
       <div className="page-intro">
@@ -4338,10 +4334,7 @@ export function App() {
           <p className="muted no-margin-bottom">{activeSectionDescription}</p>
         </div>
         <div className="admin-session-actions">
-          <span className="mini-pill">Раздел {activeSectionIndex + 1} из {availableAdminSections.length}</span>
           {!canWriteActiveSection && <span className="mini-pill">Только просмотр</span>}
-          <PrimaryButton type="button" className="button-ghost" disabled={!previousAdminSection} onClick={() => previousAdminSection && goToAdminSection(previousAdminSection)}>Предыдущий</PrimaryButton>
-          <PrimaryButton type="button" className="button-ghost" disabled={!nextAdminSection} onClick={() => nextAdminSection && goToAdminSection(nextAdminSection)}>Следующий</PrimaryButton>
           <ValidationModeBadge label="Внешние Telegram, оплаты, 3x-ui и VPS отключены" />
           <PrimaryButton type="button" disabled={busy} aria-busy={busy} className="button-ghost" onClick={() => void loadAll(token)}>Обновить данные</PrimaryButton>
           <PrimaryButton type="button" disabled={!refreshToken || busy} aria-busy={busy} className="button-ghost" onClick={() => void handleRefreshSession()}>Обновить сессию</PrimaryButton>
@@ -4349,7 +4342,7 @@ export function App() {
         </div>
       </div>
 
-      {busy && <LoadingBlock label="Загружаем данные admin-panel..." />}
+      {busy && <LoadingBlock label="Загружаем данные" />}
       {notice && <p className="toast-success" role="status" aria-live="polite">{notice}</p>}
       {error && <ErrorBlock message={error} />}
       {loadErrors.length > 0 && !activeSectionLoadFailed && <ErrorBlock message={`Не удалось загрузить часть данных (${loadErrors.length}). Откройте затронутый раздел и повторите загрузку.`} />}
@@ -4358,7 +4351,7 @@ export function App() {
         <div id="admin-section-load-error" className="section" role="tabpanel" aria-labelledby={adminSectionTabId(activeSection)}>
           <Card>
             <ErrorBlock message={`Не удалось загрузить раздел «${activeSectionLabel}».`} />
-            <p className="muted">Данные раздела скрыты, чтобы ошибка API не выглядела как подтверждённый пустой результат.</p>
+            <p className="muted">Повторите загрузку, чтобы увидеть актуальные данные.</p>
             <CodeBlock>{activeSectionLoadErrors.map((item) => `${item.area}: ${item.message}`).join('\n')}</CodeBlock>
             <div className="toolbar mt-12">
               <PrimaryButton type="button" disabled={busy} aria-busy={busy} onClick={() => void loadAll(token)}>Повторить загрузку раздела</PrimaryButton>
@@ -4426,14 +4419,14 @@ export function App() {
       )}
 
       <div className="section card-list-two" hidden={activeSection !== 'dashboard' || activeSectionLoadFailed}>
-        {canReadFinance && <SectionCard title="Последние заказы" description="Последние заказы с оплатой и связанной подпиской.">
+        {canReadFinance && <SectionCard title="Последние заказы">
           {orders.length === 0 ? <EmptyState title="Заказов пока нет" description="После покупок на сайте или в Telegram здесь появятся заказы." /> : (
             <div className="list-stack">
               {orders.slice(0, 5).map((order) => <div key={order.id} className="list-item"><div><strong>{order.tariffName || shortId(order.tariffId)}</strong><div className="muted">{order.userEmail || shortId(order.userId)} · {order.amount} {order.currency} · {formatDate(order.createdAt || order.expiresAt)}</div></div><StatusBadge value={order.status} /></div>)}
             </div>
           )}
         </SectionCard>}
-        <SectionCard title="Требует внимания" description="Быстрый список очередей, которые требуют реакции.">
+        <SectionCard title="Требует внимания">
           <div className="list-stack">
             {dashboardFailedPayments.map((payment) => <div key={payment.id} className="list-item"><span>Платеж {shortId(payment.id)} · {payment.provider}</span><StatusBadge value={payment.status} /></div>)}
             {dashboardFailedProvisioningRuns.map((run) => <div key={run.id} className="list-item"><span>{run.targetHost || run.nodeName || shortId(run.id)} · {run.errorSummary || run.currentStep || 'нужна проверка'}</span><StatusBadge value={run.status} /></div>)}

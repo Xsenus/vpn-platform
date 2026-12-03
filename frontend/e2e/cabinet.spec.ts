@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
+import { openTopbarMenu } from './topbar-menu'
 
 const corsHeaders = {
   'access-control-allow-origin': '*',
@@ -957,6 +958,7 @@ test('Telegram Mini App opens the existing cabinet without using a browser sessi
     subscriptionId: subscription.id
   })
   expect(api.getRequestCount('/api/public/payments/providers', 'GET')).toBe(0)
+  await openTopbarMenu(page)
   await expect(page.getByRole('link', { name: 'Тарифы', exact: true })).toHaveAttribute('href', '#telegram-tariffs')
   await expect(page.getByRole('link', { name: 'Помощь', exact: true })).toHaveAttribute('href', '#user-help')
 })
@@ -1072,6 +1074,7 @@ test('cabinet app version modal traps focus and restores its opener', async ({ p
   await seedCabinetSession(page, 'access-token-cabinet-version', 'refresh-token-cabinet-version')
 
   await page.goto('/')
+  await openTopbarMenu(page)
   await expect(page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('link', { name: 'Помощь' }))
     .toHaveAttribute('href', 'http://127.0.0.1:5293/help')
   const opener = page.getByRole('button', { name: 'Что нового' })
@@ -1145,6 +1148,7 @@ test('cabinet app version preserves a manual open while the user identity is loa
 
   await page.goto('/')
   await expect.poll(() => api.getRequestCount('/api/me')).toBe(1)
+  await openTopbarMenu(page)
   const opener = page.getByRole('button', { name: 'Что нового' })
   await expect(opener).toBeVisible()
   await opener.click()
@@ -1182,6 +1186,7 @@ test('cabinet app version manual failure and empty result retry only on demand',
   await seedCabinetSession(page, 'access-token-version-latest-error', 'refresh-token-version-latest-error')
 
   await page.goto('/')
+  await openTopbarMenu(page)
   const opener = page.getByRole('button', { name: 'Что нового' })
   await expect(opener).toBeVisible()
   await expect.poll(() => api.getRequestCount('/api/app-version/latest')).toBe(1)
@@ -1224,6 +1229,7 @@ test('cabinet app version history fails once and retries only on demand', async 
   await seedCabinetSession(page, 'access-token-version-history-error', 'refresh-token-version-history-error')
 
   await page.goto('/')
+  await openTopbarMenu(page)
   await expect(page.getByRole('button', { name: 'Что нового' })).toBeVisible()
   await page.getByRole('button', { name: 'Что нового' }).click()
   const dialog = page.getByRole('dialog', { name: appVersionRelease.title })
@@ -1255,6 +1261,7 @@ test('cabinet app version rejects history completed by a logged-out session', as
   await seedCabinetSession(page, 'access-token-version-old', 'refresh-token-version-old')
 
   await page.goto('/')
+  await openTopbarMenu(page)
   const opener = page.getByRole('button', { name: 'Что нового' })
   await expect.poll(() => api.getRequestCount('/api/app-version/latest')).toBeGreaterThan(0)
   await opener.click()
@@ -1272,6 +1279,7 @@ test('cabinet app version rejects history completed by a logged-out session', as
     `Bearer access-token-${user.email}`
   )).toBeGreaterThan(0)
 
+  await openTopbarMenu(page)
   await page.getByRole('button', { name: 'Что нового' }).click()
   const currentDialog = page.getByRole('dialog', { name: appVersionRelease.title })
   await expect(currentDialog).toBeVisible()

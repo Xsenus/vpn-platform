@@ -3320,6 +3320,7 @@ test('admin clears private data and filters before a new login', async ({ page }
 })
 
 async function openAdminSection(page: Page, name: string, id: string, expectedPanelId = id) {
+  await expect(page.locator('.admin-shell')).toBeVisible()
   const tab = page.getByRole('tab', { name })
   if (await tab.isVisible()) {
     await tab.click()

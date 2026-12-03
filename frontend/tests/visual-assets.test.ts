@@ -33,7 +33,5 @@ test('visual backgrounds are bundled WebP assets instead of external runtime dep
   }
 
   assert.match(publicStyles, /vpn-datacenter\.webp/)
-  assert.match(publicStyles, /vpn-workspace\.webp/)
-  assert.match(publicStyles, /vpn-global-network\.webp/)
   assert.match(adminStyles, /vpn-datacenter\.webp/)
 })

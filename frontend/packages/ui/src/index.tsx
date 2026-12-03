@@ -36,6 +36,43 @@ export function PageShell({ title, children }: PropsWithChildren<{ title: string
   )
 }
 
+export function TopbarNavigation({ children }: PropsWithChildren) {
+  const [expanded, setExpanded] = useState(false)
+  const navigationId = useId()
+  const button = useRef<HTMLButtonElement>(null)
+
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="topbar-menu"
+        aria-controls={navigationId}
+        aria-expanded={expanded}
+        onClick={() => setExpanded((current) => !current)}
+      >
+        Меню
+      </button>
+      <nav
+        id={navigationId}
+        aria-label="Основная навигация"
+        data-expanded={expanded}
+        onClick={(event) => {
+          if (expanded && event.target instanceof Element && event.target.closest('a')) setExpanded(false)
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !expanded) return
+          event.preventDefault()
+          setExpanded(false)
+          button.current?.focus()
+        }}
+      >
+        {children}
+      </nav>
+    </>
+  )
+}
+
 export function SkipLink({ href = '#main-content', label = 'Перейти к содержимому', updateHash = true }: { href?: string; label?: string; updateHash?: boolean }) {
   const activate = (event: React.MouseEvent<HTMLAnchorElement> | React.KeyboardEvent<HTMLAnchorElement>) => {
     if (!href.startsWith('#')) return
