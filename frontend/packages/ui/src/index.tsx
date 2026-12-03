@@ -40,6 +40,29 @@ export function TopbarNavigation({ children }: PropsWithChildren) {
   const [expanded, setExpanded] = useState(false)
   const navigationId = useId()
   const button = useRef<HTMLButtonElement>(null)
+  const navigation = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    if (!expanded) return
+
+    const dismissOnOutsidePress = (event: PointerEvent) => {
+      const target = event.target
+      if (!(target instanceof Node) || button.current?.closest('[inert]')) return
+      if (!button.current?.contains(target) && !navigation.current?.contains(target)) {
+        setExpanded(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', dismissOnOutsidePress)
+    return () => document.removeEventListener('pointerdown', dismissOnOutsidePress)
+  }, [expanded])
+
+  const closeOnEscape = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Escape' || !expanded) return
+    event.preventDefault()
+    setExpanded(false)
+    button.current?.focus()
+  }
 
   return (
     <>
@@ -50,22 +73,19 @@ export function TopbarNavigation({ children }: PropsWithChildren) {
         aria-controls={navigationId}
         aria-expanded={expanded}
         onClick={() => setExpanded((current) => !current)}
+        onKeyDown={closeOnEscape}
       >
         Меню
       </button>
       <nav
+        ref={navigation}
         id={navigationId}
         aria-label="Основная навигация"
         data-expanded={expanded}
         onClick={(event) => {
           if (expanded && event.target instanceof Element && event.target.closest('a')) setExpanded(false)
         }}
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape' || !expanded) return
-          event.preventDefault()
-          setExpanded(false)
-          button.current?.focus()
-        }}
+        onKeyDown={closeOnEscape}
       >
         {children}
       </nav>

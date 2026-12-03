@@ -1115,6 +1115,11 @@ test('cabinet app version modal traps focus and restores its opener', async ({ p
   await expect(opener).toBeFocused()
   await expect.poll(() => page.evaluate(() => ({ inert: document.getElementById('root')?.inert, overflow: document.body.style.overflow })))
     .toEqual({ inert: false, overflow: '' })
+
+  await opener.click()
+  await dialog.getByRole('button', { name: 'Закрыть окно что нового' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(opener).toBeFocused()
   expect(browserErrors).toEqual([])
 })
 

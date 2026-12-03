@@ -633,6 +633,28 @@ test('home shows catalog prices and skips old sample reviews while keeping edite
   await expect(reviews.getByText('Алексей')).toHaveCount(0)
 })
 
+test('home explains when the catalog is empty or temporarily unavailable', async ({ page }) => {
+  const api = await mockPublicApi(page)
+  api.failTariffsLoad()
+
+  await page.goto('/')
+  const catalog = page.locator('#pricing')
+  await expect(catalog.getByRole('alert')).toContainText('Не удалось загрузить тарифы')
+  await expect(catalog.getByText('Сейчас нет доступных тарифов')).toHaveCount(0)
+  expect(api.getPublicLoadRequestCounts().tariffs).toBe(1)
+
+  api.allowTariffsLoad()
+  await catalog.getByRole('button', { name: 'Повторить загрузку тарифов' }).click()
+  await expect(catalog.getByRole('heading', { name: tariffs[0].name })).toBeVisible()
+  await expect(catalog.getByRole('alert')).toHaveCount(0)
+  expect(api.getPublicLoadRequestCounts().tariffs).toBe(2)
+
+  await page.route('**/api/public/tariffs', (route) => fulfillJson(route, []))
+  await page.reload()
+  await expect(catalog.getByText('Сейчас нет доступных тарифов')).toBeVisible()
+  await expect(catalog.getByRole('alert')).toHaveCount(0)
+})
+
 test('public tariffs and account each claim one managed content load under StrictMode', async ({ page }) => {
   const api = await mockPublicApi(page)
   api.delayHomeContent(150)
@@ -1244,9 +1266,16 @@ test('public route transitions update metadata and focus page content', async ({
     await expect(navigation).toBeHidden()
     await menu.press('Enter')
     await expect(navigation).toBeVisible()
+    await menu.press('Escape')
+    await expect(navigation).toBeHidden()
+    await expect(menu).toBeFocused()
+    await menu.press('Enter')
     await navigation.getByRole('link', { name: 'FAQ' }).press('Escape')
     await expect(navigation).toBeHidden()
     await expect(menu).toBeFocused()
+    await menu.click()
+    await page.mouse.click(6, 100)
+    await expect(navigation).toBeHidden()
   }
 
   await openTopbarMenu(page)

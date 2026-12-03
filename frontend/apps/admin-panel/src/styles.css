@@ -31,7 +31,6 @@
 .admin-login-shell > .card {
   width: 100%;
   padding: clamp(20px, 4vw, 34px);
-  box-shadow: 0 22px 54px rgba(15, 23, 42, 0.12);
 }
 
 .admin-login-intro {
@@ -44,7 +43,6 @@
   background:
     linear-gradient(180deg, rgba(7, 12, 20, 0.06), rgba(7, 12, 20, 0.82)),
     url("../../../packages/ui/src/assets/vpn-datacenter.webp") center/cover;
-  box-shadow: 0 24px 70px rgba(15, 23, 42, 0.18);
 }
 
 .admin-login-intro h2 {
@@ -57,35 +55,6 @@
 .admin-login-intro p {
   max-width: 620px;
   color: rgba(255, 255, 255, 0.88);
-}
-
-.admin-login-intro .eyebrow {
-  color: #f87171;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.admin-login-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 20px;
-}
-
-.admin-login-metrics span {
-  display: grid;
-  gap: 4px;
-  min-height: 78px;
-  padding: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.12);
-  color: rgba(255, 255, 255, 0.78);
-}
-
-.admin-login-metrics strong {
-  color: #fff;
-  font-size: 24px;
 }
 
 .login-panel-header {
@@ -142,64 +111,11 @@
   margin-top: 18px;
 }
 
-.admin-login-session {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 18px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-soft);
-  color: var(--muted);
-}
-
-.admin-login-session span {
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.admin-login-session strong {
-  color: var(--text);
-  font-size: 14px;
-  text-align: right;
-}
-
 .admin-remember-row {
   justify-content: flex-start;
   margin: -2px 0 0;
   color: var(--muted);
   font-size: 14px;
-}
-
-.admin-login-checklist {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 8px;
-  margin-top: 16px;
-  padding: 12px 14px;
-  border: 1px solid #bbf7d0;
-  border-radius: var(--radius-md);
-  background: #ecfdf5;
-  color: #166534;
-  font-size: 13px;
-}
-
-.admin-login-checklist span {
-  position: relative;
-  padding-left: 18px;
-}
-
-.admin-login-checklist span::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0.55em;
-  width: 7px;
-  height: 7px;
-  border-radius: var(--radius-pill);
-  background: #16a34a;
 }
 
 .admin-shell {
@@ -527,7 +443,7 @@
   }
 
   .admin-login-intro {
-    min-height: 420px;
+    min-height: 240px;
   }
 
   .admin-sidebar {
@@ -538,15 +454,10 @@
     max-height: 320px;
   }
 
-  .admin-login-session,
   .provider-check-result-head,
   .user-profile-head {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .admin-login-session strong {
-    text-align: left;
   }
 
   .admin-session-actions {
@@ -576,20 +487,7 @@
   }
 
   .admin-login-intro {
-    min-height: 360px;
-  }
-
-  .admin-login-metrics {
-    grid-template-columns: 1fr;
-  }
-
-  .admin-login-session {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .admin-login-session strong {
-    text-align: left;
+    min-height: 192px;
   }
 
   .admin-section-tabs {
@@ -619,7 +517,6 @@
 
 @media (max-width: 390px) {
   .admin-login-intro {
-    min-height: 300px;
     padding: 20px;
   }
 

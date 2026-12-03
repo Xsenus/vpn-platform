@@ -198,15 +198,31 @@ function useManagedHomeContent() {
 }
 
 function LandingHomePage({ profile }: { profile: UserProfileDto | null }) {
-  const [homeTariffs, setHomeTariffs] = useState<TariffDto[] | null>(null)
+  const [homeTariffs, setHomeTariffs] = useState<TariffDto[] | 'loading' | 'failed'>('loading')
   const [homeFaq, setHomeFaq] = useState<FaqItem[]>([])
   const [homeFaqLoading, setHomeFaqLoading] = useState(true)
   const [homeFaqError, setHomeFaqError] = useState('')
   const [homeContent, setHomeContent] = useState<Record<string, string>>(defaultHomeContent)
   const landingMountedRef = useRef(false)
   const landingInitialLoadStartedRef = useRef(false)
+  const homeTariffsLoadInFlight = useRef(false)
   const homeFaqLoadInFlightRef = useRef(false)
   const homeFaqRequestIdRef = useRef(0)
+
+  const loadHomeTariffs = useCallback(async () => {
+    if (homeTariffsLoadInFlight.current) return
+    homeTariffsLoadInFlight.current = true
+    setHomeTariffs('loading')
+
+    try {
+      const items = await api.getTariffs()
+      if (landingMountedRef.current) setHomeTariffs(items.slice(0, 3))
+    } catch {
+      if (landingMountedRef.current) setHomeTariffs('failed')
+    } finally {
+      homeTariffsLoadInFlight.current = false
+    }
+  }, [])
 
   const loadHomeFaq = useCallback(() => {
     if (homeFaqLoadInFlightRef.current) return
@@ -236,13 +252,7 @@ function LandingHomePage({ profile }: { profile: UserProfileDto | null }) {
     if (!landingInitialLoadStartedRef.current) {
       landingInitialLoadStartedRef.current = true
       loadHomeFaq()
-      api.getTariffs()
-        .then((items) => {
-          if (landingMountedRef.current) setHomeTariffs(items.slice(0, 3))
-        })
-        .catch(() => {
-          if (landingMountedRef.current) setHomeTariffs([])
-        })
+      void loadHomeTariffs()
       api.getHomeContent()
         .then((items) => {
           if (landingMountedRef.current) setHomeContent({ ...defaultHomeContent, ...mapContent(items) })
@@ -253,7 +263,7 @@ function LandingHomePage({ profile }: { profile: UserProfileDto | null }) {
     }
 
     return () => { landingMountedRef.current = false }
-  }, [loadHomeFaq])
+  }, [loadHomeFaq, loadHomeTariffs])
 
   const content = (key: string) => homeContent[key] ?? defaultHomeContent[key] ?? ''
   const featureItems = [1, 2, 3, 4].map((index) => content(`home.features.item${index}`)).filter(Boolean)
@@ -328,8 +338,17 @@ function LandingHomePage({ profile }: { profile: UserProfileDto | null }) {
         <div className="landing-section-heading">
           <h2>{content('home.pricing.title')}</h2>
         </div>
-        {homeTariffs === null && <LoadingBlock label="Загружаем тарифы" />}
-        {homeTariffs && homeTariffs.length > 0 && (
+        {homeTariffs === 'loading' && <LoadingBlock label="Загружаем тарифы" />}
+        {homeTariffs === 'failed' && (
+          <Card className="landing-pricing-recovery">
+            <ErrorBlock message={content('home.errors.tariffsLoad')} />
+            <PrimaryButton type="button" className="button-secondary" onClick={() => void loadHomeTariffs()}>
+              Повторить загрузку тарифов
+            </PrimaryButton>
+          </Card>
+        )}
+        {Array.isArray(homeTariffs) && homeTariffs.length === 0 && <p className="muted">Сейчас нет доступных тарифов</p>}
+        {Array.isArray(homeTariffs) && homeTariffs.length > 0 && (
           <div className="plan-grid">
             {homeTariffs.map((tariff) => (
               <Card key={tariff.id} className="plan-card">

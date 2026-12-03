@@ -1133,6 +1133,15 @@ function providerCheckResultClass(result: PaymentProviderAccountCheckResultDto) 
   return result.isReady ? 'provider-check-result provider-check-result-ok' : 'provider-check-result provider-check-result-problem'
 }
 
+function AdminLoginIntro() {
+  return (
+    <section className="admin-login-intro" aria-labelledby="admin-login-intro-heading">
+      <h2 id="admin-login-intro-heading">Управление VPN-сервисом</h2>
+      <p>Тарифы, оплата, серверы и выдача VPN-доступа.</p>
+    </section>
+  )
+}
+
 export function App() {
   const [token, setToken] = useState(readSessionStorageItem(TOKEN_STORAGE_KEY) ?? '')
   const [refreshToken, setRefreshToken] = useState(readSessionStorageItem(REFRESH_TOKEN_STORAGE_KEY) ?? '')
@@ -1251,6 +1260,7 @@ export function App() {
   const [editingInboundId, setEditingInboundId] = useState<string | null>(null)
   const [subscriptionExtendDays, setSubscriptionExtendDays] = useState<Record<string, number>>({})
   const [activeSection, setActiveSection] = useState<AdminSectionId>(() => readAdminSectionFromHash())
+  const adminSectionTabsRef = useRef<HTMLDivElement>(null)
   const restoredSessionHydrationStarted = useRef(false)
   const sessionOperationId = useRef(0)
   const loadAllRequestId = useRef(0)
@@ -1731,6 +1741,19 @@ export function App() {
     const focusTargetId = adminDataReady ? 'admin-content' : 'admin-data-loading'
     window.requestAnimationFrame(() => document.getElementById(focusTargetId)?.focus())
   }, [adminDataReady, adminSession])
+
+  useEffect(() => {
+    const list = adminSectionTabsRef.current
+    if (!list?.clientHeight) return
+    const selectedTab = list.querySelector('[aria-selected="true"]')
+    if (!selectedTab) return
+
+    const listBounds = list.getBoundingClientRect()
+    const tabBounds = selectedTab.getBoundingClientRect()
+    const above = tabBounds.top - listBounds.top
+    const below = tabBounds.bottom - listBounds.top - list.clientHeight
+    list.scrollTop += above < 0 ? above : Math.max(0, below)
+  }, [activeSection, adminDataReady, availableAdminSections])
 
   useEffect(() => {
     let focusFrame = 0
@@ -4147,16 +4170,7 @@ export function App() {
       <PageShell title="Админ-панель VPN Platform">
         <SkipLink href="#admin-session-recovery" updateHash={false} />
         <div id="admin-session-recovery" className="admin-login-shell" tabIndex={-1}>
-          <section className="admin-login-intro" aria-label="Возможности админ-панели">
-            <p className="eyebrow">VPN Platform Admin</p>
-            <h2>Единый центр управления продажей VPN</h2>
-            <p>Настраивайте тарифы, платежных провайдеров, Telegram-ботов, VPN-серверы, панели 3x-ui и выдачу доступов из одной панели.</p>
-            <div className="admin-login-metrics">
-              <span><strong>{adminSections.length}</strong> разделов</span>
-              <span><strong>9</strong> провайдеров</span>
-              <span><strong>24/7</strong> контроль</span>
-            </div>
-          </section>
+          <AdminLoginIntro />
           <Card>
             <div className="login-panel-header">
               <div>
@@ -4187,36 +4201,20 @@ export function App() {
       <PageShell title="Админ-панель VPN Platform">
         <SkipLink href="#admin-login" updateHash={false} />
         <div id="admin-login" className="admin-login-shell" tabIndex={-1}>
-          <section className="admin-login-intro" aria-label="Возможности админ-панели">
-            <p className="eyebrow">VPN Platform Admin</p>
-            <h2>Единый центр управления продажей VPN</h2>
-            <p>Настраивайте тарифы, платежных провайдеров, Telegram-ботов, VPN-серверы, панели 3x-ui и выдачу доступов из одной панели.</p>
-            <div className="admin-login-metrics">
-              <span><strong>{adminSections.length}</strong> разделов</span>
-              <span><strong>9</strong> провайдеров</span>
-              <span><strong>24/7</strong> контроль</span>
-            </div>
-          </section>
+          <AdminLoginIntro />
           <Card>
             <div className="login-panel-header">
               <div>
-                <p className="eyebrow">Управление платформой</p>
                 <h2 className="page-heading">Вход администратора</h2>
-                <p className="muted no-margin-bottom">Используйте учетную запись с ролью администратора. Данные панели загрузятся только после успешной авторизации.</p>
+                <p className="muted no-margin-bottom">Используйте учётную запись с ролью администратора.</p>
               </div>
               <ValidationModeBadge label="Доступ только для администраторов" />
             </div>
 
-            <div className="admin-login-session" role="status">
-              <span>Сессия</span>
-              <strong>{rememberAdminEmail ? 'Email будет сохранен на этом устройстве' : 'Email не сохраняется'}</strong>
-            </div>
-
-            <form className="admin-login-form" aria-busy={busy} aria-describedby="admin-login-help" onSubmit={(event) => { event.preventDefault(); void handleLogin() }}>
+            <form className="admin-login-form" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); void handleLogin() }}>
               <label>
                 <span>Email</span>
                 <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="admin@example.com" type="email" autoComplete="username" required />
-                <small>Нужна учетная запись с административной ролью.</small>
               </label>
               <PasswordField label="Пароль" value={password} onChange={setPassword} placeholder="Пароль администратора" autoComplete="current-password" minLength={8} required help="Пароль не сохраняется и очищается после успешного входа." />
               {showAdminLoginErrors && (
@@ -4231,12 +4229,6 @@ export function App() {
               <PrimaryButton type="submit" disabled={busy || adminLoginErrors.length > 0} aria-busy={busy}>{busy ? 'Проверяем доступ...' : 'Войти в админку'}</PrimaryButton>
             </form>
 
-            <div id="admin-login-help" className="admin-login-checklist" aria-label="Проверка перед входом">
-              <span>Пароль не показывается и не сохраняется.</span>
-              <span>Опасные действия в админке требуют подтверждения.</span>
-            </div>
-
-            <p className="safe-note" role="status">{adminAuthRequiredMessage}</p>
             {busy && <LoadingBlock label="Проверяем доступ..." />}
             {notice && <p className="toast-success" role="status" aria-live="polite">{notice}</p>}
             {error && <ErrorBlock message={error} />}
@@ -4250,16 +4242,7 @@ export function App() {
     return (
       <PageShell title="Админ-панель VPN Platform">
         <div id="admin-data-loading" className="admin-login-shell" tabIndex={-1}>
-          <section className="admin-login-intro" aria-label="Возможности админ-панели">
-            <p className="eyebrow">VPN Platform Admin</p>
-            <h2>Единый центр управления продажей VPN</h2>
-            <p>Настраивайте тарифы, платежных провайдеров, Telegram-ботов, VPN-серверы, панели 3x-ui и выдачу доступов из одной панели.</p>
-            <div className="admin-login-metrics">
-              <span><strong>{adminSections.length}</strong> разделов</span>
-              <span><strong>9</strong> провайдеров</span>
-              <span><strong>24/7</strong> контроль</span>
-            </div>
-          </section>
+          <AdminLoginIntro />
           <Card>
             <div className="login-panel-header">
               <div>
@@ -4299,7 +4282,7 @@ export function App() {
               ))}
             </select>
           </label>
-          <div className="admin-section-tabs" role="tablist" aria-label="Разделы админ-панели" aria-orientation="vertical" onKeyDown={handleAdminSectionKeyDown}>
+          <div ref={adminSectionTabsRef} className="admin-section-tabs" role="tablist" aria-label="Разделы админ-панели" aria-orientation="vertical" onKeyDown={handleAdminSectionKeyDown}>
             {adminSectionGroups.map((group) => ({ ...group, ids: group.ids.filter((id) => availableAdminSectionIds.has(id)) })).filter((group) => group.ids.length > 0).map((group) => (
               <div key={group.title} className="admin-nav-group" role="presentation">
                 <span className="admin-nav-group-title">{group.title}</span>

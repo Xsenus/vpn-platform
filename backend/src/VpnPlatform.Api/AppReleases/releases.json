@@ -17990,6 +17990,10 @@
         "text": "Сообщения Telegram-бота о подписках и платежах используют понятные подписи и статусы."
       },
       {
+        "type": "improved",
+        "text": "Если тарифы недоступны, загрузку можно повторить на главной. Мобильное меню закрывается по Escape или нажатию вне меню. В админке форма входа занимает меньше места, а выбранный раздел виден в списке."
+      },
+      {
         "type": "important",
         "text": "Roadmap progress is 784/798 closed, readiness 98.2%, 14 remaining, 13 open, 1 in progress and 0 blocked. Real VPS/staging/payment/3x-ui evidence is still required for acceptance."
       }

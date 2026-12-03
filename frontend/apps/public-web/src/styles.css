@@ -258,6 +258,7 @@
   min-height: 180px;
 }
 
+.landing-pricing-recovery,
 .faq-preview-recovery {
   display: grid;
   grid-column: 1 / -1;
@@ -265,6 +266,7 @@
   align-content: start;
 }
 
+.landing-pricing-recovery .button,
 .faq-preview-recovery .button {
   justify-self: start;
 }
